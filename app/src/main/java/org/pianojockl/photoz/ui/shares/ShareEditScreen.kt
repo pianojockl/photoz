@@ -1,6 +1,6 @@
 @file:OptIn(ExperimentalMaterial3Api::class)
 
-package org.pianojockl.photoz.ui.settings
+package org.pianojockl.photoz.ui.shares
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,8 +16,10 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,20 +49,29 @@ import androidx.compose.ui.unit.dp
 import org.pianojockl.photoz.R
 
 @Composable
-fun SettingsScreen(
-    state: SettingsUiState,
+fun ShareEditScreen(
+    state: ShareEditUiState,
     onBack: () -> Unit,
-    onFormChange: (SettingsForm) -> Unit,
+    onFormChange: (ShareForm) -> Unit,
     onGuestChange: (Boolean) -> Unit,
     onTest: () -> Unit,
     onSave: () -> Unit,
+    onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var confirmDelete by rememberSaveable { mutableStateOf(false) }
+
     Scaffold(
         modifier = modifier,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.settings_title)) },
+                title = {
+                    Text(
+                        stringResource(
+                            if (state.existingId == null) R.string.share_edit_add else R.string.share_edit_edit,
+                        ),
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(
@@ -80,9 +92,19 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = stringResource(R.string.settings_intro),
+                text = stringResource(R.string.share_edit_intro),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            OutlinedTextField(
+                value = state.form.label,
+                onValueChange = { onFormChange(state.form.copy(label = it)) },
+                label = { Text(stringResource(R.string.share_label)) },
+                placeholder = { Text(stringResource(R.string.share_label_hint)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth(),
             )
 
             OutlinedTextField(
@@ -180,7 +202,7 @@ fun SettingsScreen(
             }
 
             state.message?.let { message ->
-                MessageText(message)
+                EditMessageText(message)
             }
 
             Row(
@@ -216,20 +238,62 @@ fun SettingsScreen(
                     Text(stringResource(R.string.action_save))
                 }
             }
+
+            if (state.existingId != null) {
+                OutlinedButton(
+                    onClick = { confirmDelete = true },
+                    enabled = !state.saving,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Default.Delete, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.share_edit_delete))
+                }
+            }
         }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.shares_delete_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.shares_delete_text,
+                        state.form.label.ifBlank { state.form.share },
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        onDelete()
+                    },
+                ) {
+                    Text(stringResource(R.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
     }
 }
 
 @Composable
-private fun MessageText(message: SettingsMessage) {
+private fun EditMessageText(message: EditMessage) {
     val (text, isError) = when (message) {
-        SettingsMessage.MissingFields -> stringResource(R.string.settings_missing_fields) to true
-        is SettingsMessage.TestSucceeded -> stringResource(
+        EditMessage.MissingFields -> stringResource(R.string.settings_missing_fields) to true
+        is EditMessage.TestSucceeded -> stringResource(
             R.string.settings_test_ok,
             message.folders,
             message.photos,
         ) to false
-        is SettingsMessage.Failed -> stringResource(R.string.settings_test_failed, message.reason) to true
+        is EditMessage.Failed -> stringResource(R.string.settings_test_failed, message.reason) to true
     }
     Text(
         text = text,

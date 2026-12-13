@@ -1,5 +1,6 @@
 package org.pianojockl.photoz.ui.browser
 
+import android.graphics.Bitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -15,7 +16,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.pianojockl.photoz.data.media.ThumbnailLoader
 import org.pianojockl.photoz.data.settings.SettingsRepository
+import org.pianojockl.photoz.data.settings.ShareProfile
 import org.pianojockl.photoz.data.settings.SortOrder
 import org.pianojockl.photoz.data.smb.SmbClientProvider
 import org.pianojockl.photoz.data.smb.SmbConnection
@@ -26,11 +29,10 @@ import org.pianojockl.photoz.data.smb.toSmbFailure
 data class BrowserState(
     val path: SmbPath = SmbPath.Root,
     val stack: List<SmbPath> = listOf(SmbPath.Root),
-    val rootLabel: String = "",
+    val shareLabel: String = "",
     val loading: Boolean = true,
-    val needsSetup: Boolean = false,
     val folders: List<SmbEntry> = emptyList(),
-    val photoCount: Int = 0,
+    val photos: List<SmbEntry> = emptyList(),
     val sortOrder: SortOrder = SortOrder.NAME_ASC,
     val error: String? = null,
 ) {
@@ -41,18 +43,30 @@ data class BrowserState(
 class BrowserViewModel(
     private val settings: SettingsRepository,
     private val clients: SmbClientProvider,
+    private val thumbnails: (SmbConnection) -> ThumbnailLoader,
+    private val shareId: String,
 ) : ViewModel() {
 
     private val stack = MutableStateFlow(listOf(SmbPath.Root))
     private val refreshTick = MutableStateFlow(0)
 
+    @Volatile
+    private var loader: ThumbnailLoader? = null
+
+    @Volatile
+    private var loaderConnection: SmbConnection? = null
+
     val state: StateFlow<BrowserState> = combine(
-        settings.connection,
+        settings.profiles,
         settings.sortOrder,
         stack,
         refreshTick,
-    ) { connection, sortOrder, paths, _ ->
-        Request(connection, sortOrder, paths)
+    ) { profiles, sortOrder, paths, _ ->
+        Request(
+            profile = profiles.firstOrNull { it.id == shareId },
+            sortOrder = sortOrder,
+            paths = paths,
+        )
     }.flatMapLatest { request ->
         flow { emit(load(request)) }
     }.stateIn(
@@ -60,6 +74,9 @@ class BrowserViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = BrowserState(),
     )
+
+    /** Loads (or reuses) the cached preview for one photo. */
+    suspend fun thumbnail(entry: SmbEntry): Bitmap? = loader?.load(entry)
 
     fun open(path: SmbPath) {
         if (path == stack.value.last()) return
@@ -85,38 +102,37 @@ class BrowserViewModel(
     }
 
     private suspend fun load(request: Request): BrowserState {
-        val paths = request.paths
-        val path = paths.last()
-        val rootLabel = request.connection?.share.orEmpty()
-        if (request.connection == null) {
-            return BrowserState(
+        val path = request.paths.last()
+        val profile = request.profile
+            ?: return BrowserState(
                 path = path,
-                stack = paths,
+                stack = request.paths,
                 loading = false,
-                needsSetup = true,
+                sortOrder = request.sortOrder,
+                error = "This share no longer exists.",
+            )
+
+        return try {
+            val entries = withContext(Dispatchers.IO) {
+                loaderFor(profile.connection)
+                clients.session(profile.connection).list(path)
+            }
+            BrowserState(
+                path = path,
+                stack = request.paths,
+                shareLabel = profile.displayLabel,
+                loading = false,
+                folders = sortEntries(entries.filter { it.isDirectory }, request.sortOrder),
+                photos = sortEntries(entries.filter { it.isPhoto }, request.sortOrder),
                 sortOrder = request.sortOrder,
             )
-        }
-        return try {
-            withContext(Dispatchers.IO) {
-                val entries = clients.session(request.connection).list(path)
-                BrowserState(
-                    path = path,
-                    stack = paths,
-                    rootLabel = rootLabel,
-                    loading = false,
-                    folders = sortFolders(entries.filter { it.isDirectory }, request.sortOrder),
-                    photoCount = entries.count { it.isPhoto },
-                    sortOrder = request.sortOrder,
-                )
-            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             BrowserState(
                 path = path,
-                stack = paths,
-                rootLabel = rootLabel,
+                stack = request.paths,
+                shareLabel = profile.displayLabel,
                 loading = false,
                 sortOrder = request.sortOrder,
                 error = e.toSmbFailure().message,
@@ -124,7 +140,17 @@ class BrowserViewModel(
         }
     }
 
-    private fun sortFolders(folders: List<SmbEntry>, order: SortOrder): List<SmbEntry> {
+    @Synchronized
+    private fun loaderFor(connection: SmbConnection): ThumbnailLoader {
+        val existing = loader
+        if (existing != null && loaderConnection == connection) return existing
+        return thumbnails(connection).also {
+            loader = it
+            loaderConnection = connection
+        }
+    }
+
+    private fun sortEntries(entries: List<SmbEntry>, order: SortOrder): List<SmbEntry> {
         val byName = Comparator<SmbEntry> { a, b ->
             String.CASE_INSENSITIVE_ORDER.compare(a.name, b.name)
         }
@@ -134,11 +160,11 @@ class BrowserViewModel(
             SortOrder.DATE_NEWEST -> compareByDescending<SmbEntry> { it.modifiedAt }.then(byName)
             SortOrder.DATE_OLDEST -> compareBy<SmbEntry> { it.modifiedAt }.then(byName)
         }
-        return folders.sortedWith(comparator)
+        return entries.sortedWith(comparator)
     }
 
     private data class Request(
-        val connection: SmbConnection?,
+        val profile: ShareProfile?,
         val sortOrder: SortOrder,
         val paths: List<SmbPath>,
     )

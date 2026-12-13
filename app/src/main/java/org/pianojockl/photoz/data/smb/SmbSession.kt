@@ -7,6 +7,8 @@ import jcifs.smb.NtlmPasswordAuthenticator
 import jcifs.smb.SmbAuthException
 import jcifs.smb.SmbException
 import jcifs.smb.SmbFile
+import jcifs.smb.SmbRandomAccessFile
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.IOException
 import java.io.InputStream
@@ -59,6 +61,52 @@ class SmbSession(connection: SmbConnection) : Closeable {
 
     fun openStream(path: SmbPath): InputStream = try {
         fileAt(path).openInputStream()
+    } catch (e: IOException) {
+        throw e.toSmbFailure()
+    }
+
+    /**
+     * Reads [length] bytes at [offset] with an SMB ranged read. Much cheaper
+     * than transferring the whole file when only a preview is needed.
+     */
+    fun readRange(path: SmbPath, offset: Long, length: Int): ByteArray {
+        require(offset >= 0 && length >= 0) { "Invalid range $offset+$length" }
+        if (length == 0) return ByteArray(0)
+        val access = try {
+            SmbRandomAccessFile(fileAt(path), "r")
+        } catch (e: IOException) {
+            throw e.toSmbFailure()
+        }
+        return try {
+            access.seek(offset)
+            val buffer = ByteArray(length)
+            var total = 0
+            while (total < length) {
+                val read = access.read(buffer, total, length - total)
+                if (read < 0) break
+                total += read
+            }
+            if (total == length) buffer else buffer.copyOf(total)
+        } catch (e: IOException) {
+            throw e.toSmbFailure()
+        } finally {
+            runCatching { access.close() }
+        }
+    }
+
+    fun readAll(path: SmbPath, limitBytes: Long): ByteArray = try {
+        openStream(path).use { input ->
+            val output = ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            var total = 0L
+            while (total < limitBytes) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                output.write(buffer, 0, read)
+                total += read
+            }
+            output.toByteArray()
+        }
     } catch (e: IOException) {
         throw e.toSmbFailure()
     }

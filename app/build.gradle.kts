@@ -17,8 +17,8 @@ android {
         applicationId = "org.pianojockl.photoz"
         minSdk = 33
         targetSdk = 37
-        versionCode = 4
-        versionName = "0.2.2"
+        versionCode = 5
+        versionName = "0.3.0"
     }
 
     buildTypes {
@@ -59,6 +59,7 @@ dependencies {
     implementation(libs.compose.material.icons.extended)
 
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.exifinterface)
     implementation(libs.jcifs.ng)
     implementation(libs.bcprov)
     implementation(libs.slf4j.android)

@@ -2,6 +2,9 @@
 
 package org.pianojockl.photoz.ui.browser
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -10,25 +13,25 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,17 +44,19 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -70,10 +75,11 @@ fun BrowserScreen(
     state: BrowserState,
     onOpen: (SmbPath) -> Unit,
     onUp: () -> Unit,
+    onBackToShares: () -> Unit,
     onJump: (Int) -> Unit,
     onRefresh: () -> Unit,
     onSortChange: (SortOrder) -> Unit,
-    onOpenSettings: () -> Unit,
+    loadThumbnail: suspend (SmbEntry) -> Bitmap?,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -83,7 +89,7 @@ fun BrowserScreen(
                 title = {
                     Text(
                         text = if (state.path.isRoot) {
-                            state.rootLabel.ifEmpty { stringResource(R.string.app_name) }
+                            state.shareLabel.ifEmpty { stringResource(R.string.app_name) }
                         } else {
                             state.path.name
                         },
@@ -92,13 +98,13 @@ fun BrowserScreen(
                     )
                 },
                 navigationIcon = {
-                    if (state.canGoUp) {
-                        IconButton(onClick = onUp) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = stringResource(R.string.action_back),
-                            )
-                        }
+                    IconButton(onClick = { if (state.canGoUp) onUp() else onBackToShares() }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(
+                                if (state.canGoUp) R.string.action_back else R.string.browser_all_shares,
+                            ),
+                        )
                     }
                 },
                 actions = {
@@ -107,12 +113,6 @@ fun BrowserScreen(
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = stringResource(R.string.action_refresh),
-                        )
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = stringResource(R.string.action_settings),
                         )
                     }
                 },
@@ -125,14 +125,18 @@ fun BrowserScreen(
                 .padding(innerPadding),
         ) {
             when {
-                state.needsSetup -> SetupState(onOpenSettings)
                 state.loading -> LoadingState()
                 state.error != null -> ErrorState(
                     message = state.error,
                     onRetry = onRefresh,
-                    onOpenSettings = onOpenSettings,
+                    onBack = onBackToShares,
                 )
-                else -> FolderList(state = state, onOpen = onOpen, onJump = onJump)
+                else -> ContentGrid(
+                    state = state,
+                    onOpen = onOpen,
+                    onJump = onJump,
+                    loadThumbnail = loadThumbnail,
+                )
             }
         }
     }
@@ -180,26 +184,56 @@ private fun SortOrder.labelRes(): Int = when (this) {
 }
 
 @Composable
-private fun FolderList(
+private fun ContentGrid(
     state: BrowserState,
     onOpen: (SmbPath) -> Unit,
     onJump: (Int) -> Unit,
+    loadThumbnail: suspend (SmbEntry) -> Bitmap?,
 ) {
-    LazyColumn(
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 104.dp),
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp),
+        contentPadding = PaddingValues(start = 4.dp, end = 4.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        item(key = "breadcrumbs") {
+        item(key = "breadcrumbs", span = { GridItemSpan(maxLineSpan) }) {
             Breadcrumbs(state = state, onJump = onJump)
         }
-        item(key = "summary") {
-            PhotoSummary(count = state.photoCount)
-        }
-        items(state.folders, key = { it.path.value }) { folder ->
+
+        items(
+            items = state.folders,
+            key = { "folder:${it.path.value}" },
+            span = { GridItemSpan(maxLineSpan) },
+        ) { folder ->
             FolderRow(folder = folder, onClick = { onOpen(folder.path) })
         }
-        if (state.folders.isEmpty() && state.photoCount == 0) {
-            item(key = "empty") { EmptyFolder() }
+
+        if (state.photos.isNotEmpty()) {
+            item(key = "photos-header", span = { GridItemSpan(maxLineSpan) }) {
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.browser_photos,
+                        state.photos.size,
+                        state.photos.size,
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
+                )
+            }
+            items(
+                items = state.photos,
+                key = { "photo:${it.path.value}" },
+            ) { photo ->
+                PhotoCell(entry = photo, loadThumbnail = loadThumbnail)
+            }
+        }
+
+        if (state.folders.isEmpty() && state.photos.isEmpty()) {
+            item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+                EmptyFolder()
+            }
         }
     }
 }
@@ -210,7 +244,7 @@ private fun Breadcrumbs(state: BrowserState, onJump: (Int) -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         state.stack.forEachIndexed { index, path ->
@@ -223,7 +257,7 @@ private fun Breadcrumbs(state: BrowserState, onJump: (Int) -> Unit) {
                 )
             }
             val label = if (index == 0) {
-                state.rootLabel.ifEmpty { stringResource(R.string.browser_breadcrumb_root) }
+                state.shareLabel.ifEmpty { stringResource(R.string.browser_breadcrumb_root) }
             } else {
                 path.name
             }
@@ -239,34 +273,6 @@ private fun Breadcrumbs(state: BrowserState, onJump: (Int) -> Unit) {
                         if (isCurrent) Modifier else Modifier.clickable { onJump(index) },
                     )
                     .padding(horizontal = 4.dp, vertical = 2.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun PhotoSummary(count: Int) {
-    if (count <= 0) return
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        shape = RoundedCornerShape(12.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Default.PhotoLibrary,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(
-                text = pluralStringResource(R.plurals.browser_photos, count, count),
-                style = MaterialTheme.typography.bodyLarge,
             )
         }
     }
@@ -299,6 +305,43 @@ private fun FolderRow(folder: SmbEntry, onClick: () -> Unit) {
 }
 
 @Composable
+private fun PhotoCell(entry: SmbEntry, loadThumbnail: suspend (SmbEntry) -> Bitmap?) {
+    val thumbnail by produceState<Bitmap?>(
+        initialValue = null,
+        key1 = entry.path.value,
+        key2 = entry.sizeBytes,
+        key3 = entry.modifiedAt,
+    ) {
+        value = loadThumbnail(entry)
+    }
+
+    Box(
+        modifier = Modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center,
+    ) {
+        val bitmap = thumbnail
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = entry.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Default.Image,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun LoadingState() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         CircularProgressIndicator()
@@ -323,44 +366,10 @@ private fun EmptyFolder() {
 }
 
 @Composable
-private fun SetupState(onOpenSettings: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            imageVector = Icons.Default.CloudOff,
-            contentDescription = null,
-            modifier = Modifier.size(56.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = stringResource(R.string.setup_title),
-            style = MaterialTheme.typography.titleLarge,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = stringResource(R.string.setup_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(24.dp))
-        Button(onClick = onOpenSettings) {
-            Text(stringResource(R.string.action_setup))
-        }
-    }
-}
-
-@Composable
 private fun ErrorState(
     message: String,
     onRetry: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onBack: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -383,8 +392,8 @@ private fun ErrorState(
         )
         Spacer(Modifier.height(24.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = onOpenSettings) {
-                Text(stringResource(R.string.action_settings))
+            OutlinedButton(onClick = onBack) {
+                Text(stringResource(R.string.browser_all_shares))
             }
             Button(onClick = onRetry) {
                 Text(stringResource(R.string.action_retry))
@@ -399,20 +408,22 @@ private fun BrowserScreenPreview() {
     PhotozTheme {
         BrowserScreen(
             state = BrowserState(
-                rootLabel = "pictures",
+                shareLabel = "pictures",
                 loading = false,
                 folders = listOf(
-                    SmbEntry(SmbPath.parse("/new"), "new", true, 0, 0),
-                    SmbEntry(SmbPath.parse("/act"), "act", true, 0, 0),
+                    SmbEntry(SmbPath.parse("/261208"), "261208", true, 0, 0),
                 ),
-                photoCount = 42,
+                photos = listOf(
+                    SmbEntry(SmbPath.parse("/a.jpg"), "a.jpg", false, 1000, 0),
+                ),
             ),
             onOpen = {},
             onUp = {},
+            onBackToShares = {},
             onJump = {},
             onRefresh = {},
             onSortChange = {},
-            onOpenSettings = {},
+            loadThumbnail = { null },
         )
     }
 }

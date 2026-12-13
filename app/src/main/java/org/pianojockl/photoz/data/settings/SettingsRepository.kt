@@ -7,7 +7,12 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import org.json.JSONArray
+import org.json.JSONObject
 import org.pianojockl.photoz.data.smb.SmbConnection
 
 private val Context.settingsDataStore by preferencesDataStore(name = "photoz.settings")
@@ -15,30 +20,27 @@ private val Context.settingsDataStore by preferencesDataStore(name = "photoz.set
 class SettingsRepository(context: Context) {
 
     private val store = context.applicationContext.settingsDataStore
+    private val writeMutex = Mutex()
 
-    val connection: Flow<SmbConnection?> = store.data.map(::readConnection)
+    val profiles: Flow<List<ShareProfile>> = store.data.map(::readProfiles)
 
     val sortOrder: Flow<SortOrder> = store.data.map { prefs ->
         SortOrder.fromStorage(prefs[KEY_SORT_ORDER])
     }
 
-    suspend fun save(connection: SmbConnection) {
-        val password = if (connection.guest || connection.password.isEmpty()) {
-            null
-        } else {
-            CredentialCipher.encrypt(connection.password)
+    suspend fun profile(id: String): ShareProfile? =
+        profiles.first().firstOrNull { it.id == id }
+
+    suspend fun saveProfile(profile: ShareProfile) {
+        writeMutex.withLock {
+            val current = profiles.first()
+            writeProfiles(current.filterNot { it.id == profile.id } + profile)
         }
-        store.edit { prefs ->
-            prefs[KEY_HOST] = SmbConnection.normalizeHost(connection.host)
-            prefs[KEY_SHARE] = SmbConnection.normalizeShare(connection.share)
-            prefs[KEY_USERNAME] = connection.username.trim()
-            prefs[KEY_DOMAIN] = connection.domain.trim()
-            prefs[KEY_GUEST] = connection.guest
-            if (password == null) {
-                prefs.remove(KEY_PASSWORD)
-            } else {
-                prefs[KEY_PASSWORD] = password
-            }
+    }
+
+    suspend fun deleteProfile(id: String) {
+        writeMutex.withLock {
+            writeProfiles(profiles.first().filterNot { it.id == id })
         }
     }
 
@@ -52,29 +54,98 @@ class SettingsRepository(context: Context) {
         store.edit { it.clear() }
     }
 
-    private fun readConnection(prefs: Preferences): SmbConnection? {
-        val host = prefs[KEY_HOST]?.takeIf { it.isNotBlank() } ?: return null
-        val share = prefs[KEY_SHARE]?.takeIf { it.isNotBlank() } ?: return null
-        val password = prefs[KEY_PASSWORD]
-            ?.let { blob -> runCatching { CredentialCipher.decrypt(blob) }.getOrNull() }
-            .orEmpty()
-        return SmbConnection(
-            host = host,
-            share = share,
-            username = prefs[KEY_USERNAME].orEmpty(),
-            password = password,
-            domain = prefs[KEY_DOMAIN].orEmpty(),
-            guest = prefs[KEY_GUEST] ?: false,
+    private suspend fun writeProfiles(profiles: List<ShareProfile>) {
+        val array = JSONArray()
+        profiles.forEach { array.put(encodeProfile(it)) }
+        store.edit { prefs ->
+            prefs[KEY_PROFILES] = array.toString()
+        }
+    }
+
+    private fun readProfiles(prefs: Preferences): List<ShareProfile> {
+        val stored = prefs[KEY_PROFILES]
+        return if (stored != null) {
+            decodeProfiles(stored)
+        } else {
+            legacyProfile(prefs)?.let(::listOf).orEmpty()
+        }
+    }
+
+    private fun encodeProfile(profile: ShareProfile): JSONObject = JSONObject().apply {
+        put("id", profile.id)
+        put("label", profile.label)
+        put("host", profile.connection.host)
+        put("share", profile.connection.share)
+        put("username", profile.connection.username)
+        put("domain", profile.connection.domain)
+        put("guest", profile.connection.guest)
+        if (!profile.connection.guest && profile.connection.password.isNotEmpty()) {
+            put("password", CredentialCipher.encrypt(profile.connection.password))
+        }
+    }
+
+    private fun decodeProfiles(json: String): List<ShareProfile> = runCatching {
+        val array = JSONArray(json)
+        buildList {
+            for (index in 0 until array.length()) {
+                val obj = array.optJSONObject(index) ?: continue
+                val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                val host = obj.optString("host")
+                val share = obj.optString("share")
+                if (host.isBlank() || share.isBlank()) continue
+                add(
+                    ShareProfile(
+                        id = id,
+                        label = obj.optString("label"),
+                        connection = SmbConnection(
+                            host = host,
+                            share = share,
+                            username = obj.optString("username"),
+                            domain = obj.optString("domain"),
+                            guest = obj.optBoolean("guest", false),
+                            password = obj.optString("password")
+                                .takeIf { it.isNotEmpty() }
+                                ?.let(::decryptOrEmpty)
+                                .orEmpty(),
+                        ),
+                    ),
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    /** The pre-multi-share single connection, if the user configured one. */
+    private fun legacyProfile(prefs: Preferences): ShareProfile? {
+        val host = prefs[KEY_LEGACY_HOST]?.takeIf { it.isNotBlank() } ?: return null
+        val share = prefs[KEY_LEGACY_SHARE]?.takeIf { it.isNotBlank() } ?: return null
+        return ShareProfile(
+            id = LEGACY_ID,
+            label = share,
+            connection = SmbConnection(
+                host = host,
+                share = share,
+                username = prefs[KEY_LEGACY_USERNAME].orEmpty(),
+                password = prefs[KEY_LEGACY_PASSWORD]?.let(::decryptOrEmpty).orEmpty(),
+                domain = prefs[KEY_LEGACY_DOMAIN].orEmpty(),
+                guest = prefs[KEY_LEGACY_GUEST] ?: false,
+            ),
         )
     }
 
+    private fun decryptOrEmpty(blob: String): String =
+        runCatching { CredentialCipher.decrypt(blob) }.getOrDefault("")
+
     private companion object {
-        val KEY_HOST = stringPreferencesKey("host")
-        val KEY_SHARE = stringPreferencesKey("share")
-        val KEY_USERNAME = stringPreferencesKey("username")
-        val KEY_DOMAIN = stringPreferencesKey("domain")
-        val KEY_PASSWORD = stringPreferencesKey("password")
-        val KEY_GUEST = booleanPreferencesKey("guest")
+        const val LEGACY_ID = "legacy"
+
+        val KEY_PROFILES = stringPreferencesKey("profiles")
         val KEY_SORT_ORDER = stringPreferencesKey("sortOrder")
+
+        val KEY_LEGACY_HOST = stringPreferencesKey("host")
+        val KEY_LEGACY_SHARE = stringPreferencesKey("share")
+        val KEY_LEGACY_USERNAME = stringPreferencesKey("username")
+        val KEY_LEGACY_DOMAIN = stringPreferencesKey("domain")
+        val KEY_LEGACY_PASSWORD = stringPreferencesKey("password")
+        val KEY_LEGACY_GUEST = booleanPreferencesKey("guest")
     }
 }

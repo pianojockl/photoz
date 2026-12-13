@@ -1,4 +1,4 @@
-package org.pianojockl.photoz.ui.settings
+package org.pianojockl.photoz.ui.shares
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -6,17 +6,19 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.pianojockl.photoz.data.settings.SettingsRepository
+import org.pianojockl.photoz.data.settings.ShareProfile
 import org.pianojockl.photoz.data.smb.SmbConnection
 import org.pianojockl.photoz.data.smb.SmbPath
 import org.pianojockl.photoz.data.smb.SmbSession
 import org.pianojockl.photoz.data.smb.toSmbFailure
+import java.util.UUID
 
-data class SettingsForm(
+data class ShareForm(
+    val label: String = "",
     val host: String = "",
     val share: String = "",
     val username: String = "",
@@ -25,43 +27,48 @@ data class SettingsForm(
     val guest: Boolean = false,
 )
 
-sealed interface SettingsMessage {
-    data object MissingFields : SettingsMessage
-    data class TestSucceeded(val folders: Int, val photos: Int) : SettingsMessage
-    data class Failed(val reason: String) : SettingsMessage
+sealed interface EditMessage {
+    data object MissingFields : EditMessage
+    data class TestSucceeded(val folders: Int, val photos: Int) : EditMessage
+    data class Failed(val reason: String) : EditMessage
 }
 
-data class SettingsUiState(
-    val form: SettingsForm = SettingsForm(),
+data class ShareEditUiState(
+    val form: ShareForm = ShareForm(),
+    val existingId: String? = null,
     val loaded: Boolean = false,
     val saving: Boolean = false,
     val testing: Boolean = false,
     val finished: Boolean = false,
-    val message: SettingsMessage? = null,
+    val message: EditMessage? = null,
 )
 
-class SettingsViewModel(private val settings: SettingsRepository) : ViewModel() {
+class ShareEditViewModel(
+    private val settings: SettingsRepository,
+    private val profileId: String?,
+) : ViewModel() {
 
-    private val _state = MutableStateFlow(SettingsUiState())
-    val state: StateFlow<SettingsUiState> = _state.asStateFlow()
+    private val _state = MutableStateFlow(ShareEditUiState())
+    val state: StateFlow<ShareEditUiState> = _state.asStateFlow()
 
     init {
         viewModelScope.launch {
-            val current = settings.connection.first()
+            val profile = profileId?.let { settings.profile(it) }
             _state.update { state ->
                 if (state.loaded) {
                     state
                 } else {
                     state.copy(
                         loaded = true,
-                        form = current?.toForm() ?: SettingsForm(),
+                        existingId = profile?.id,
+                        form = profile?.toForm() ?: ShareForm(),
                     )
                 }
             }
         }
     }
 
-    fun setForm(form: SettingsForm) {
+    fun setForm(form: ShareForm) {
         _state.update { it.copy(form = form, message = null) }
     }
 
@@ -71,16 +78,34 @@ class SettingsViewModel(private val settings: SettingsRepository) : ViewModel() 
 
     fun save() {
         val connection = validate() ?: return
+        val form = _state.value.form
+        val id = _state.value.existingId ?: UUID.randomUUID().toString()
+        val label = form.label.trim().ifEmpty { connection.share }
         viewModelScope.launch {
             _state.update { it.copy(saving = true, message = null) }
-            runCatching { settings.save(connection) }
-                .onSuccess { _state.update { it.copy(saving = false, finished = true) } }
+            runCatching { settings.saveProfile(ShareProfile(id, label, connection)) }
+                .onSuccess {
+                    _state.update { it.copy(saving = false, finished = true) }
+                }
                 .onFailure { error ->
                     _state.update {
                         it.copy(
                             saving = false,
-                            message = SettingsMessage.Failed(error.message ?: "Could not save settings"),
+                            message = EditMessage.Failed(error.message ?: "Could not save the share"),
                         )
+                    }
+                }
+        }
+    }
+
+    fun delete() {
+        val id = _state.value.existingId ?: return
+        viewModelScope.launch {
+            runCatching { settings.deleteProfile(id) }
+                .onSuccess { _state.update { it.copy(finished = true) } }
+                .onFailure { error ->
+                    _state.update {
+                        it.copy(message = EditMessage.Failed(error.message ?: "Could not delete the share"))
                     }
                 }
         }
@@ -95,17 +120,17 @@ class SettingsViewModel(private val settings: SettingsRepository) : ViewModel() 
                     SmbSession(connection).use { it.list(SmbPath.Root) }
                 }
             }
-            _state.update {
+            _state.update { state ->
                 val message = result.fold(
                     onSuccess = { entries ->
-                        SettingsMessage.TestSucceeded(
-                            folders = entries.count { entry -> entry.isDirectory },
-                            photos = entries.count { entry -> entry.isPhoto },
+                        EditMessage.TestSucceeded(
+                            folders = entries.count { it.isDirectory },
+                            photos = entries.count { it.isPhoto },
                         )
                     },
-                    onFailure = { error -> SettingsMessage.Failed(error.toSmbFailure().message.orEmpty()) },
+                    onFailure = { error -> EditMessage.Failed(error.toSmbFailure().message.orEmpty()) },
                 )
-                it.copy(testing = false, message = message)
+                state.copy(testing = false, message = message)
             }
         }
     }
@@ -115,7 +140,7 @@ class SettingsViewModel(private val settings: SettingsRepository) : ViewModel() 
         val host = SmbConnection.normalizeHost(form.host)
         val share = SmbConnection.normalizeShare(form.share)
         if (host.isEmpty() || share.isEmpty()) {
-            _state.update { it.copy(message = SettingsMessage.MissingFields) }
+            _state.update { it.copy(message = EditMessage.MissingFields) }
             return null
         }
         return SmbConnection(
@@ -128,12 +153,13 @@ class SettingsViewModel(private val settings: SettingsRepository) : ViewModel() 
         )
     }
 
-    private fun SmbConnection.toForm(): SettingsForm = SettingsForm(
-        host = host,
-        share = share,
-        username = username,
-        password = password,
-        domain = domain,
-        guest = guest,
+    private fun ShareProfile.toForm(): ShareForm = ShareForm(
+        label = label,
+        host = connection.host,
+        share = connection.share,
+        username = connection.username,
+        password = connection.password,
+        domain = connection.domain,
+        guest = connection.guest,
     )
 }

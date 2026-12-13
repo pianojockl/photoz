@@ -19,8 +19,9 @@ Photoz is built around a thumbnail cache:
 ## Features (planned)
 
 - [x] Project scaffold, CI, versioning
-- [x] SMB connection and recursive folder browser
-- [ ] Thumbnail pipeline with embedded-preview ranged reads
+- [x] Multiple SMB shares, each with its own credentials
+- [x] Recursive folder browser with sorting
+- [x] Thumbnail grid using embedded-preview ranged reads
 - [ ] Full-screen viewer
 - [ ] Share to Snapseed without re-encoding (metadata preserved)
 - [ ] Review status: new / viewed / shared / done
