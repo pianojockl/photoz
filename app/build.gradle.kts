@@ -7,7 +7,10 @@ plugins {
 android {
     namespace = "org.pianojockl.photoz"
     compileSdk {
-        version = release(37)
+        version = release(37) {
+            // Compose 1.13 requires at least API 37.1.
+            minorApiLevel = 2
+        }
     }
 
     defaultConfig {

@@ -35,7 +35,7 @@ jobs:
         uses: android-actions/setup-android@v4
 
       - name: Install SDK packages
-        run: sdkmanager --install "platforms;android-37.0" "build-tools;36.0.0" "platform-tools"
+        run: sdkmanager --install "platforms;android-37.2" "build-tools;36.0.0" "platform-tools"
 
       # Keeps the debug signing key stable between runs so `adb install -r`
       # can update an existing installation.
