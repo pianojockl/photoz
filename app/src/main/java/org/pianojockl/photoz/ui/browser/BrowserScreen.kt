@@ -223,9 +223,6 @@ private fun PhotoSummary(count: Int) {
 @Composable
 private fun FolderRow(folder: SmbEntry, onClick: () -> Unit) {
     ListItem(
-        headlineContent = {
-            Text(text = folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
         supportingContent = {
             val date = formatDate(folder.modifiedAt)
             Text(
@@ -244,7 +241,9 @@ private fun FolderRow(folder: SmbEntry, onClick: () -> Unit) {
             )
         },
         modifier = Modifier.clickable(onClick = onClick),
-    )
+    ) {
+        Text(text = folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 @Composable
