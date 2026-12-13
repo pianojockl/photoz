@@ -2,6 +2,7 @@ package org.pianojockl.photoz.data.media
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
