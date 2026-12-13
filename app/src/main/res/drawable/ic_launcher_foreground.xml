@@ -4,23 +4,50 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Photo card -->
-    <path
-        android:fillColor="#F4EFE5"
-        android:pathData="M34,32 h48 a8,8 0 0 1 8,8 v24 a8,8 0 0 1 -8,8 h-48 a8,8 0 0 1 -8,-8 v-24 a8,8 0 0 1 8,-8 z" />
-
     <!-- Sun -->
     <path
-        android:fillColor="#EFA93A"
-        android:pathData="M42,41 a5,5 0 1 0 0,10 a5,5 0 1 0 0,-10 z" />
+        android:fillColor="#FFC531"
+        android:strokeColor="#15171B"
+        android:strokeWidth="3.5"
+        android:pathData="M34,24 a8,8 0 1 0 0,16 a8,8 0 1 0 0,-16 z" />
 
-    <!-- Mountains -->
+    <!-- Far mountains -->
     <path
-        android:fillColor="#1A1A20"
-        android:pathData="M30,66 L44,50 L52,58 L59,52 L78,66 Z" />
+        android:fillColor="#3E9F46"
+        android:strokeColor="#15171B"
+        android:strokeWidth="4"
+        android:strokeLineJoin="round"
+        android:pathData="M-4,94 L28,52 L50,76 L66,58 L112,96 L112,112 L-4,112 Z" />
 
-    <!-- Keeper sparkle -->
+    <!-- Near mountain -->
     <path
-        android:fillColor="#EFA93A"
-        android:pathData="M72,36.5 C73.1,41.4 75.6,43.9 80.5,45 C75.6,46.1 73.1,48.6 72,53.5 C70.9,48.6 68.4,46.1 63.5,45 C68.4,43.9 70.9,41.4 72,36.5 Z" />
+        android:fillColor="#2F8C3A"
+        android:strokeColor="#15171B"
+        android:strokeWidth="4"
+        android:strokeLineJoin="round"
+        android:pathData="M8,112 L42,74 L78,112 Z" />
+
+    <!-- Pencil: graphite tip -->
+    <path
+        android:fillColor="#1B1D22"
+        android:strokeColor="#15171B"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round"
+        android:pathData="M52,64 L55.25,53.11 L62.89,60.75 Z" />
+
+    <!-- Pencil: body -->
+    <path
+        android:fillColor="#F39C12"
+        android:strokeColor="#15171B"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round"
+        android:pathData="M55.25,53.11 L65.15,43.21 L72.79,50.85 L62.89,60.75 Z" />
+
+    <!-- Pencil: eraser -->
+    <path
+        android:fillColor="#E84B7A"
+        android:strokeColor="#15171B"
+        android:strokeWidth="2.6"
+        android:strokeLineJoin="round"
+        android:pathData="M65.15,43.21 L70.81,37.55 L78.45,45.19 L72.79,50.85 Z" />
 </vector>
