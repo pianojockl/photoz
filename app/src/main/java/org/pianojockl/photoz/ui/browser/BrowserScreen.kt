@@ -309,6 +309,17 @@ private fun ContentGrid(
         onJump(index)
     }
 
+    val grouped = state.groupBy != GroupBy.NONE &&
+        state.index.complete &&
+        state.index.folder == state.path.value
+    val unknownLabel = stringResource(R.string.group_unknown)
+    val groups = remember(state.photos, state.exif, state.groupBy, unknownLabel) {
+        groupPhotos(state.photos, state.exif, state.groupBy, unknownLabel)
+    }
+    val indexByPath = remember(state.photos) {
+        state.photos.withIndex().associate { it.value.path.value to it.index }
+    }
+
     LazyVerticalGrid(
         state = gridState,
         columns = GridCells.Adaptive(minSize = 104.dp),
@@ -363,18 +374,7 @@ private fun ContentGrid(
                 )
             }
 
-            val grouped = state.groupBy != GroupBy.NONE &&
-                state.index.complete &&
-                state.index.folder == state.path.value
-
             if (grouped) {
-                val unknown = stringResource(R.string.group_unknown)
-                val groups = remember(state.photos, state.exif, state.groupBy) {
-                    groupPhotos(state.photos, state.exif, state.groupBy, unknown)
-                }
-                val indexByPath = remember(state.photos) {
-                    state.photos.withIndex().associate { it.value.path.value to it.index }
-                }
                 groups.forEach { group ->
                     item(key = "group:${group.label}", span = { GridItemSpan(maxLineSpan) }) {
                         GroupHeader(group)
