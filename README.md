@@ -1,0 +1,52 @@
+# Photoz
+
+An Android app for reviewing photos that live on an SMB share — built for one
+specific workflow: browse JPEGs from a camera on a home NAS, pick the good
+shots, and hand them to Snapseed with **all EXIF/GPS data intact**.
+
+## Why
+
+File managers like Material Files can open an SMB share, but they decode and
+transfer the full image every time, so a 5–10 MB JPEG takes seconds to appear.
+Photoz is built around a thumbnail cache:
+
+- The grid uses the JPEG's **embedded preview** (640×424, ~200 KB) read with
+  SMB ranged reads instead of downloading the whole file (~25× less data).
+- Previews are cached, so a folder stays instant after the first visit.
+- A small pool of **pinned folders** keeps previews hot; whole folders can
+  optionally be downloaded for offline use.
+
+## Features (planned)
+
+- [x] Project scaffold, CI, versioning
+- [ ] SMB connection and recursive folder browser
+- [ ] Thumbnail pipeline with embedded-preview ranged reads
+- [ ] Full-screen viewer
+- [ ] Share to Snapseed without re-encoding (metadata preserved)
+- [ ] Review status: new / viewed / shared / done
+- [ ] Star (keeper) and reject marks with filters
+- [ ] Pinned workspaces and offline folders
+- [ ] Automatic "done" detection from the Snapseed output folder
+
+## Building
+
+Builds run in CI (GitHub Actions, JDK 21, Android SDK 37). Push to `main` or
+run the workflow manually, then download the APK artifact:
+
+```sh
+gh run download --name photoz-debug
+adb install -r app-debug.apk
+```
+
+The debug signing key is cached in CI, so updates install over an existing
+build.
+
+## Requirements
+
+- Android 13+ (API 33), developed against Android 17 / API 37
+- SMB2/3 share (tested with Samba)
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE). Contributions are welcome under
+the same license.
