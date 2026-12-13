@@ -47,6 +47,11 @@ object ExifReader {
             whiteBalance = sub.desc(ExifDirectoryBase.TAG_WHITE_BALANCE_MODE),
             flash = sub.desc(ExifDirectoryBase.TAG_FLASH),
             afType = nikon.desc(NikonType2MakernoteDirectory.TAG_AF_TYPE),
+            isoValue = sub.intOrNull(ExifDirectoryBase.TAG_ISO_EQUIVALENT)
+                ?: sub.intOrNull(ExifDirectoryBase.TAG_ISO_SPEED),
+            apertureValue = sub.doubleOrNull(ExifDirectoryBase.TAG_FNUMBER),
+            shutterSeconds = sub.doubleOrNull(ExifDirectoryBase.TAG_EXPOSURE_TIME),
+            focalLengthMm = sub.doubleOrNull(ExifDirectoryBase.TAG_FOCAL_LENGTH),
             width = sub.intOrNull(ExifDirectoryBase.TAG_EXIF_IMAGE_WIDTH)
                 ?: ifd0.intOrNull(ExifDirectoryBase.TAG_IMAGE_WIDTH),
             height = sub.intOrNull(ExifDirectoryBase.TAG_EXIF_IMAGE_HEIGHT)
@@ -69,4 +74,8 @@ object ExifReader {
     private fun Directory?.intOrNull(tag: Int): Int? = this?.let { directory ->
         runCatching { directory.getInt(tag) }.getOrNull()
     }?.takeIf { it > 0 }
+
+    private fun Directory?.doubleOrNull(tag: Int): Double? = this?.let { directory ->
+        runCatching { directory.getDouble(tag) }.getOrNull()
+    }?.takeIf { it > 0 && it.isFinite() }
 }

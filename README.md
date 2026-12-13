@@ -27,6 +27,7 @@ Photoz is built around a thumbnail cache:
 - [x] Review status: new / viewed / shared / done
 - [x] Star (keeper) and reject marks
 - [x] EXIF sheet (exposure, focus, camera, GPS)
+- [x] Group a folder by ISO, aperture, shutter, focal length, lens or date
 - [ ] Pinned workspaces and offline folders
 - [ ] Automatic "done" detection from the Snapseed output folder
 

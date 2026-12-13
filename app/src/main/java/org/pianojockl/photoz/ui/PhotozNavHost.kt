@@ -88,6 +88,9 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onRate = viewModel::setRating,
                 onShare = viewModel::prepareShare,
                 onShared = viewModel::markShared,
+                onGroupChange = viewModel::setGroupBy,
+                onIndexFolder = viewModel::indexFolder,
+                onCancelIndex = viewModel::cancelIndex,
             )
         }
 

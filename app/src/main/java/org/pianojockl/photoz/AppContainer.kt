@@ -10,6 +10,7 @@ import org.pianojockl.photoz.data.db.PhotozDatabase
 import org.pianojockl.photoz.data.media.ExifLoader
 import org.pianojockl.photoz.data.media.FullImageLoader
 import org.pianojockl.photoz.data.media.ThumbnailLoader
+import org.pianojockl.photoz.data.repo.ExifIndexStore
 import org.pianojockl.photoz.data.repo.PhotoStore
 import org.pianojockl.photoz.data.settings.SettingsRepository
 import org.pianojockl.photoz.data.share.ShareRepository
@@ -27,8 +28,10 @@ class AppContainer(context: Context) {
     val shares = ShareRepository(appContext, smbClients)
 
     private val database = Room.databaseBuilder(appContext, PhotozDatabase::class.java, "photoz.db")
+        .addMigrations(PhotozDatabase.MIGRATION_1_2)
         .build()
     val photos = PhotoStore(database.photoDao())
+    val exifIndex = ExifIndexStore(database.photoExifDao())
 
     init {
         scope.launch { shares.cleanup() }

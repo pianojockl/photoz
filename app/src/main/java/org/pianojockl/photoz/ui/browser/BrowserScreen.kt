@@ -35,6 +35,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Refresh
@@ -46,10 +47,13 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -76,10 +80,12 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.pianojockl.photoz.R
 import kotlinx.coroutines.launch
+import org.pianojockl.photoz.data.db.PhotoExifEntity
 import org.pianojockl.photoz.data.db.PhotoState
 import org.pianojockl.photoz.data.db.Rating
 import org.pianojockl.photoz.data.db.ReviewStatus
 import org.pianojockl.photoz.data.media.PhotoExif
+import org.pianojockl.photoz.data.settings.GroupBy
 import org.pianojockl.photoz.data.settings.SortOrder
 import org.pianojockl.photoz.data.smb.SmbEntry
 import org.pianojockl.photoz.data.smb.SmbPath
@@ -87,6 +93,8 @@ import org.pianojockl.photoz.ui.formatDate
 import org.pianojockl.photoz.ui.viewer.PhotoViewer
 import org.pianojockl.photoz.ui.theme.PhotozTheme
 import java.io.File
+import java.util.Locale
+import kotlin.math.roundToInt
 
 private val KeeperBadgeColor = Color(0xFFFFC857)
 private val RejectBadgeColor = Color(0xFFFF7A7A)
@@ -113,6 +121,9 @@ fun BrowserScreen(
     onRate: (SmbEntry, Rating) -> Unit,
     onShare: suspend (SmbEntry) -> File?,
     onShared: (SmbEntry) -> Unit,
+    onGroupChange: (GroupBy) -> Unit,
+    onIndexFolder: () -> Unit,
+    onCancelIndex: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -142,6 +153,7 @@ fun BrowserScreen(
                     }
                 },
                 actions = {
+                    GroupMenu(current = state.groupBy, onSelect = onGroupChange)
                     SortMenu(current = state.sortOrder, onSelect = onSortChange)
                     IconButton(onClick = onRefresh) {
                         Icon(
@@ -170,6 +182,8 @@ fun BrowserScreen(
                     onOpen = onOpen,
                     onJump = onJump,
                     onOpenViewer = onOpenViewer,
+                    onIndexFolder = onIndexFolder,
+                    onCancelIndex = onCancelIndex,
                     loadThumbnail = loadThumbnail,
                 )
             }
@@ -242,6 +256,8 @@ private fun ContentGrid(
     onOpen: (SmbPath) -> Unit,
     onJump: (Int) -> Unit,
     onOpenViewer: (Int) -> Unit,
+    onIndexFolder: () -> Unit,
+    onCancelIndex: () -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
 ) {
     val gridState = rememberLazyGridState()
@@ -317,6 +333,19 @@ private fun ContentGrid(
             val reviewed = state.photos.count { photo ->
                 (state.reviews[photo.path.value]?.status ?: ReviewStatus.NEW) != ReviewStatus.NEW
             }
+
+            if (state.index.folder == state.path.value &&
+                (state.index.running || (state.groupBy != GroupBy.NONE && !state.index.complete))
+            ) {
+                item(key = "index-banner", span = { GridItemSpan(maxLineSpan) }) {
+                    IndexBanner(
+                        index = state.index,
+                        onStart = onIndexFolder,
+                        onCancel = onCancelIndex,
+                    )
+                }
+            }
+
             item(key = "photos-header", span = { GridItemSpan(maxLineSpan) }) {
                 Text(
                     text = if (reviewed == 0) {
@@ -333,16 +362,47 @@ private fun ContentGrid(
                     modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
                 )
             }
-            itemsIndexed(
-                items = state.photos,
-                key = { _, photo -> "photo:${photo.path.value}" },
-            ) { index, photo ->
-                PhotoCell(
-                    entry = photo,
-                    review = state.reviews[photo.path.value],
-                    onClick = { onOpenViewer(index) },
-                    loadThumbnail = loadThumbnail,
-                )
+
+            val grouped = state.groupBy != GroupBy.NONE &&
+                state.index.complete &&
+                state.index.folder == state.path.value
+
+            if (grouped) {
+                val unknown = stringResource(R.string.group_unknown)
+                val groups = remember(state.photos, state.exif, state.groupBy) {
+                    groupPhotos(state.photos, state.exif, state.groupBy, unknown)
+                }
+                val indexByPath = remember(state.photos) {
+                    state.photos.withIndex().associate { it.value.path.value to it.index }
+                }
+                groups.forEach { group ->
+                    item(key = "group:${group.label}", span = { GridItemSpan(maxLineSpan) }) {
+                        GroupHeader(group)
+                    }
+                    itemsIndexed(
+                        items = group.photos,
+                        key = { _, photo -> "photo:${photo.path.value}" },
+                    ) { _, photo ->
+                        PhotoCell(
+                            entry = photo,
+                            review = state.reviews[photo.path.value],
+                            onClick = { onOpenViewer(indexByPath[photo.path.value] ?: 0) },
+                            loadThumbnail = loadThumbnail,
+                        )
+                    }
+                }
+            } else {
+                itemsIndexed(
+                    items = state.photos,
+                    key = { _, photo -> "photo:${photo.path.value}" },
+                ) { index, photo ->
+                    PhotoCell(
+                        entry = photo,
+                        review = state.reviews[photo.path.value],
+                        onClick = { onOpenViewer(index) },
+                        loadThumbnail = loadThumbnail,
+                    )
+                }
             }
         }
 
@@ -549,6 +609,197 @@ private fun ErrorState(
     }
 }
 
+@Composable
+private fun GroupMenu(current: GroupBy, onSelect: (GroupBy) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                imageVector = Icons.Default.Category,
+                contentDescription = stringResource(R.string.group_by),
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            GroupBy.entries.forEach { group ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(group.labelRes())) },
+                    leadingIcon = {
+                        if (group == current) {
+                            Icon(Icons.Default.Check, contentDescription = null)
+                        } else {
+                            Spacer(Modifier.size(24.dp))
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(group)
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun GroupBy.labelRes(): Int = when (this) {
+    GroupBy.NONE -> R.string.group_none
+    GroupBy.ISO -> R.string.group_iso
+    GroupBy.APERTURE -> R.string.group_aperture
+    GroupBy.SHUTTER -> R.string.group_shutter
+    GroupBy.FOCAL_LENGTH -> R.string.group_focal_length
+    GroupBy.LENS -> R.string.group_lens
+    GroupBy.DATE -> R.string.group_date
+}
+
+@Composable
+private fun IndexBanner(index: IndexState, onStart: () -> Unit, onCancel: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            if (index.running) {
+                Text(
+                    text = stringResource(R.string.index_running, index.done, index.total),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Spacer(Modifier.height(6.dp))
+                LinearProgressIndicator(
+                    progress = {
+                        if (index.total > 0) index.done.toFloat() / index.total else 0f
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(
+                    onClick = onCancel,
+                    modifier = Modifier.align(Alignment.End),
+                ) {
+                    Text(stringResource(R.string.index_cancel))
+                }
+            } else {
+                Text(
+                    text = index.error?.let { stringResource(R.string.index_failed, it) }
+                        ?: stringResource(R.string.index_incomplete),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (index.error != null) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                )
+                TextButton(onClick = onStart) {
+                    Text(stringResource(R.string.index_action))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupHeader(group: PhotoGroup) {
+    Text(
+        text = pluralStringResource(
+            R.plurals.group_header,
+            group.photos.size,
+            group.label,
+            group.photos.size,
+        ),
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 4.dp),
+    )
+}
+
+private data class PhotoGroup(
+    val label: String,
+    val sortKey: Double,
+    val photos: List<SmbEntry>,
+)
+
+private fun groupPhotos(
+    photos: List<SmbEntry>,
+    exif: Map<String, PhotoExifEntity>,
+    groupBy: GroupBy,
+    unknownLabel: String,
+): List<PhotoGroup> {
+    if (groupBy == GroupBy.NONE) return emptyList()
+
+    val buckets = LinkedHashMap<String, MutableList<SmbEntry>>()
+    val sortKeys = HashMap<String, Double>()
+
+    for (photo in photos) {
+        val entry = exif[photo.path.value]
+        val label: String
+        val sortKey: Double
+        when (groupBy) {
+            GroupBy.ISO -> {
+                val value = entry?.iso
+                label = if (value != null) "ISO $value" else unknownLabel
+                sortKey = value?.toDouble() ?: Double.MAX_VALUE
+            }
+
+            GroupBy.APERTURE -> {
+                val value = entry?.aperture
+                label = if (value != null) "f/${formatAperture(value)}" else unknownLabel
+                sortKey = value ?: Double.MAX_VALUE
+            }
+
+            GroupBy.SHUTTER -> {
+                val value = entry?.shutter
+                label = if (value != null) formatShutter(value) else unknownLabel
+                sortKey = value ?: Double.MAX_VALUE
+            }
+
+            GroupBy.FOCAL_LENGTH -> {
+                val value = entry?.focalLength
+                label = if (value != null) "${value.roundToInt()} mm" else unknownLabel
+                sortKey = value ?: Double.MAX_VALUE
+            }
+
+            GroupBy.LENS -> {
+                val value = entry?.lens
+                label = value ?: unknownLabel
+                sortKey = if (value == null) Double.MAX_VALUE else 0.0
+            }
+
+            GroupBy.DATE -> {
+                val value = formatTakenDate(entry?.takenAt)
+                label = value ?: unknownLabel
+                sortKey = if (value == null) Double.MAX_VALUE else 0.0
+            }
+
+            GroupBy.NONE -> return emptyList()
+        }
+        buckets.getOrPut(label) { mutableListOf() } += photo
+        sortKeys[label] = sortKey
+    }
+
+    return buckets.map { (label, groupPhotos) ->
+        PhotoGroup(label, sortKeys[label] ?: Double.MAX_VALUE, groupPhotos)
+    }.sortedWith(
+        compareBy<PhotoGroup> { it.sortKey }.thenBy(String.CASE_INSENSITIVE_ORDER) { it.label },
+    )
+}
+
+private fun formatAperture(value: Double): String =
+    if (value % 1.0 == 0.0) {
+        value.roundToInt().toString()
+    } else {
+        String.format(Locale.US, "%.1f", value)
+    }
+
+private fun formatShutter(seconds: Double): String =
+    if (seconds >= 1.0) {
+        String.format(Locale.US, "%.1f s", seconds)
+    } else {
+        "1/${(1.0 / seconds).roundToInt()} s"
+    }
+
+private fun formatTakenDate(takenAt: String?): String? =
+    takenAt?.takeIf { it.length >= 10 }?.substring(0, 10)?.replace(':', '-')
+
 @Preview(showBackground = true)
 @Composable
 private fun BrowserScreenPreview() {
@@ -580,6 +831,9 @@ private fun BrowserScreenPreview() {
             onRate = { _, _ -> },
             onShare = { null },
             onShared = {},
+            onGroupChange = {},
+            onIndexFolder = {},
+            onCancelIndex = {},
         )
     }
 }
