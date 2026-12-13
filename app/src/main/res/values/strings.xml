@@ -1,3 +1,41 @@
 <resources>
     <string name="app_name">Photoz</string>
+
+    <string name="action_back">Back</string>
+    <string name="action_refresh">Refresh</string>
+    <string name="action_settings">Connection settings</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_save">Save</string>
+    <string name="action_test">Test connection</string>
+    <string name="action_setup">Set up connection</string>
+
+    <string name="browser_empty">This folder is empty.</string>
+    <string name="browser_no_photos">No photos in this folder</string>
+    <plurals name="browser_photos">
+        <item quantity="one">%d photo</item>
+        <item quantity="other">%d photos</item>
+    </plurals>
+    <string name="browser_folder">Folder</string>
+    <string name="browser_breadcrumb_root">Share</string>
+
+    <string name="setup_title">No connection yet</string>
+    <string name="setup_body">Add your SMB server and the share that holds your photos to start browsing.</string>
+
+    <string name="settings_title">Connection</string>
+    <string name="settings_intro">Photoz reads JPEGs from an SMB share. Your password is encrypted with a key in the Android Keystore and never leaves this device.</string>
+    <string name="settings_host">Server</string>
+    <string name="settings_host_hint">nas.local or 192.168.1.10</string>
+    <string name="settings_share">Share</string>
+    <string name="settings_share_hint">pictures</string>
+    <string name="settings_username">Username</string>
+    <string name="settings_password">Password</string>
+    <string name="settings_domain">Domain (optional)</string>
+    <string name="settings_guest">Guest access</string>
+    <string name="settings_guest_hint">Connect without a username or password.</string>
+    <string name="settings_show_password">Show password</string>
+    <string name="settings_hide_password">Hide password</string>
+    <string name="settings_missing_fields">Server and share are required.</string>
+    <string name="settings_testing">Connecting…</string>
+    <string name="settings_test_ok">Connected. %1$d folders, %2$d photos.</string>
+    <string name="settings_test_failed">Connection failed: %1$s</string>
 </resources>
