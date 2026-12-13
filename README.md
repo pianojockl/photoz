@@ -30,12 +30,19 @@ Photoz is built around a thumbnail cache:
 
 ## Building
 
-Builds run in CI (GitHub Actions, JDK 21, Android SDK 37). Push to `main` or
-run the workflow manually, then download the APK artifact:
+Builds run in CI (GitHub Actions, JDK 21, Android SDK 37). Every tag publishes
+an APK on the [releases page](https://github.com/pianojockl/photoz/releases);
+open it on the phone and install, or:
+
+```sh
+gh release download v0.2.1 --pattern '*.apk'
+adb install -r photoz-0.2.1-debug.apk
+```
+
+Untagged builds are also available as the `photoz-debug` workflow artifact:
 
 ```sh
 gh run download --name photoz-debug
-adb install -r app-debug.apk
 ```
 
 The debug signing key is cached in CI, so updates install over an existing

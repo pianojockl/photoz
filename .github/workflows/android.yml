@@ -3,11 +3,12 @@ name: Android CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -48,10 +49,27 @@ jobs:
       - name: Build, test and lint
         run: ./gradlew assembleDebug testDebugUnitTest lintDebug
 
+      # Versioned file name so downloaded APKs can never be mixed up.
+      - name: Collect APK
+        run: |
+          version=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/photoz-${version}-debug.apk"
+          echo "APK: photoz-${version}-debug.apk"
+
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
           name: photoz-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: dist/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.apk \
+            --title "Photoz $GITHUB_REF_NAME" \
+            --generate-notes
