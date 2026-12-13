@@ -15,6 +15,8 @@ coil = "3.7.0"
 jcifs = "2.1.10"
 bcprov = "1.76"
 slf4j = "1.7.36"
+metadataExtractor = "2.19.0"
+xmpcore = "6.1.11"
 coroutines = "1.11.0"
 junit = "4.13.2"
 
@@ -47,6 +49,8 @@ coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version
 jcifs-ng = { module = "eu.agno3.jcifs:jcifs-ng", version.ref = "jcifs" }
 bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bcprov" }
 slf4j-android = { module = "org.slf4j:slf4j-android", version.ref = "slf4j" }
+metadata-extractor = { module = "com.drewnoakes:metadata-extractor", version.ref = "metadataExtractor" }
+xmpcore = { module = "com.adobe.xmp:xmpcore", version.ref = "xmpcore" }
 
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }

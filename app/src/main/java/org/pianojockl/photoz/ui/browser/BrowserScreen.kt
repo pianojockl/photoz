@@ -5,6 +5,7 @@ package org.pianojockl.photoz.ui.browser
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,13 +27,16 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -54,12 +58,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -68,12 +75,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.pianojockl.photoz.R
+import kotlinx.coroutines.launch
+import org.pianojockl.photoz.data.db.PhotoState
+import org.pianojockl.photoz.data.db.Rating
+import org.pianojockl.photoz.data.db.ReviewStatus
+import org.pianojockl.photoz.data.media.PhotoExif
 import org.pianojockl.photoz.data.settings.SortOrder
 import org.pianojockl.photoz.data.smb.SmbEntry
 import org.pianojockl.photoz.data.smb.SmbPath
 import org.pianojockl.photoz.ui.formatDate
 import org.pianojockl.photoz.ui.viewer.PhotoViewer
 import org.pianojockl.photoz.ui.theme.PhotozTheme
+import java.io.File
+
+private val KeeperBadgeColor = Color(0xFFFFC857)
+private val RejectBadgeColor = Color(0xFFFF7A7A)
+
+private const val PREFETCH_AHEAD = 12
+private const val PREFETCH_TRIGGER = 4
 
 @Composable
 fun BrowserScreen(
@@ -87,9 +106,13 @@ fun BrowserScreen(
     onSortChange: (SortOrder) -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
     loadFullImage: suspend (SmbEntry) -> Bitmap?,
+    loadExif: suspend (SmbEntry) -> PhotoExif?,
     onOpenViewer: (Int) -> Unit,
     onCloseViewer: () -> Unit,
     onViewerPageChange: (Int) -> Unit,
+    onRate: (SmbEntry, Rating) -> Unit,
+    onShare: suspend (SmbEntry) -> File?,
+    onShared: (SmbEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier.fillMaxSize()) {
@@ -158,8 +181,13 @@ fun BrowserScreen(
         PhotoViewer(
             photos = state.photos,
             initialIndex = index,
+            reviews = state.reviews,
             onClose = onCloseViewer,
             onPageChange = onViewerPageChange,
+            onRate = onRate,
+            onShare = onShare,
+            onShared = onShared,
+            loadExif = loadExif,
             loadThumbnail = loadThumbnail,
             loadFullImage = loadFullImage,
         )
@@ -219,6 +247,24 @@ private fun ContentGrid(
     val gridState = rememberLazyGridState()
     val savedPositions = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
     var currentPath by remember { mutableStateOf(state.path.value) }
+    val prefetchedThrough = remember(state.path.value) { intArrayOf(-1) }
+
+    // Prefetch thumbnails for the rows just below the viewport.
+    LaunchedEffect(state.path.value, state.photos) {
+        if (state.photos.isEmpty()) return@LaunchedEffect
+        val photoStart = 2 + state.folders.size
+        snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+            .collect { lastVisible ->
+                val lastPhoto = lastVisible - photoStart
+                if (lastPhoto < 0) return@collect
+                if (lastPhoto + PREFETCH_TRIGGER <= prefetchedThrough[0]) return@collect
+                val through = minOf(lastPhoto + PREFETCH_AHEAD, state.photos.lastIndex)
+                prefetchedThrough[0] = through
+                for (position in (lastPhoto + 1)..through) {
+                    launch { runCatching { loadThumbnail(state.photos[position]) } }
+                }
+            }
+    }
 
     LaunchedEffect(state.path.value) {
         if (state.path.value != currentPath) {
@@ -268,13 +314,20 @@ private fun ContentGrid(
         }
 
         if (state.photos.isNotEmpty()) {
+            val reviewed = state.photos.count { photo ->
+                (state.reviews[photo.path.value]?.status ?: ReviewStatus.NEW) != ReviewStatus.NEW
+            }
             item(key = "photos-header", span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    text = pluralStringResource(
-                        R.plurals.browser_photos,
-                        state.photos.size,
-                        state.photos.size,
-                    ),
+                    text = if (reviewed == 0) {
+                        pluralStringResource(
+                            R.plurals.browser_photos,
+                            state.photos.size,
+                            state.photos.size,
+                        )
+                    } else {
+                        stringResource(R.string.browser_reviewed, reviewed, state.photos.size)
+                    },
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
@@ -286,6 +339,7 @@ private fun ContentGrid(
             ) { index, photo ->
                 PhotoCell(
                     entry = photo,
+                    review = state.reviews[photo.path.value],
                     onClick = { onOpenViewer(index) },
                     loadThumbnail = loadThumbnail,
                 )
@@ -369,6 +423,7 @@ private fun FolderRow(folder: SmbEntry, onClick: () -> Unit) {
 @Composable
 private fun PhotoCell(
     entry: SmbEntry,
+    review: PhotoState?,
     onClick: () -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
 ) {
@@ -405,6 +460,31 @@ private fun PhotoCell(
                 modifier = Modifier.size(24.dp),
             )
         }
+
+        when (review?.rating) {
+            Rating.KEEPER -> RatingBadge(Icons.Default.Star, KeeperBadgeColor)
+            Rating.REJECT -> RatingBadge(Icons.Default.Block, RejectBadgeColor)
+            else -> Unit
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.RatingBadge(icon: ImageVector, tint: Color) {
+    Box(
+        modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(4.dp)
+            .size(22.dp)
+            .background(Color.Black.copy(alpha = 0.45f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(15.dp),
+        )
     }
 }
 
@@ -493,9 +573,13 @@ private fun BrowserScreenPreview() {
             onSortChange = {},
             loadThumbnail = { null },
             loadFullImage = { null },
+            loadExif = { null },
             onOpenViewer = {},
             onCloseViewer = {},
             onViewerPageChange = {},
+            onRate = { _, _ -> },
+            onShare = { null },
+            onShared = {},
         )
     }
 }

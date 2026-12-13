@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -12,6 +13,7 @@ import org.pianojockl.photoz.data.smb.SmbConnection
 import org.pianojockl.photoz.data.smb.SmbEntry
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Loads a screen-sized version of a photo on demand.
@@ -32,23 +34,26 @@ class FullImageLoader(
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
     private val permits = Semaphore(MAX_PARALLEL_LOADS)
+    private val locks = ConcurrentHashMap<String, Mutex>()
 
     suspend fun load(entry: SmbEntry): Bitmap? {
         if (!entry.isPhoto) return null
         val key = cacheKey(entry)
         memory.get(key)?.let { return it }
 
-        return withContext(Dispatchers.IO) {
-            permits.withPermit {
-                memory.get(key)?.let { return@withPermit it }
-                val file = cacheFile(key)
-                val bitmap = if (file.isFile) {
-                    android.graphics.BitmapFactory.decodeFile(file.absolutePath)
-                } else {
-                    generate(entry, file)
+        return locks.getOrPut(key) { Mutex() }.withLock {
+            memory.get(key)?.let { return@withLock it }
+            withContext(Dispatchers.IO) {
+                permits.withPermit {
+                    val file = cacheFile(key)
+                    val bitmap = if (file.isFile) {
+                        android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                    } else {
+                        generate(entry, file)
+                    }
+                    if (bitmap != null) memory.put(key, bitmap)
+                    bitmap
                 }
-                if (bitmap != null) memory.put(key, bitmap)
-                bitmap
             }
         }
     }

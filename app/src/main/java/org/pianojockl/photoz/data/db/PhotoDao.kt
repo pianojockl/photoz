@@ -17,6 +17,9 @@ interface PhotoDao {
     @Upsert
     suspend fun upsert(photos: List<PhotoEntity>)
 
+    @Upsert
+    suspend fun upsert(photo: PhotoEntity)
+
     @Query("UPDATE photos SET status = :status WHERE shareId = :shareId AND path = :path")
     suspend fun setStatus(shareId: String, path: String, status: ReviewStatus)
 

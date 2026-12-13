@@ -1,11 +1,16 @@
 package org.pianojockl.photoz.ui.viewer
 
+import android.content.ClipData
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,7 +23,12 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -32,6 +42,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,23 +53,34 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.launch
 import org.pianojockl.photoz.R
+import org.pianojockl.photoz.data.db.PhotoState
+import org.pianojockl.photoz.data.db.Rating
+import org.pianojockl.photoz.data.media.PhotoExif
 import org.pianojockl.photoz.data.smb.SmbEntry
+import java.io.File
 
-/**
- * Full-screen photo viewer: swipe between photos, pinch to zoom. The full
- * image is loaded lazily per page; the cached grid thumbnail is shown while
- * it downloads.
- */
+private val KeeperColor = Color(0xFFFFC857)
+private val RejectColor = Color(0xFFFF7A7A)
+
+/** Full-screen photo viewer with paging, zoom, review actions and sharing. */
 @Composable
 fun PhotoViewer(
     photos: List<SmbEntry>,
     initialIndex: Int,
+    reviews: Map<String, PhotoState>,
     onClose: () -> Unit,
     onPageChange: (Int) -> Unit,
+    onRate: (SmbEntry, Rating) -> Unit,
+    onShare: suspend (SmbEntry) -> File?,
+    onShared: (SmbEntry) -> Unit,
+    loadExif: suspend (SmbEntry) -> PhotoExif?,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
     loadFullImage: suspend (SmbEntry) -> Bitmap?,
     modifier: Modifier = Modifier,
@@ -70,11 +92,46 @@ fun PhotoViewer(
         pageCount = { photos.size },
     )
     var zoomed by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf(false) }
+    var infoEntry by remember { mutableStateOf<SmbEntry?>(null) }
+
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(pagerState.currentPage) {
         zoomed = false
         onPageChange(pagerState.currentPage)
     }
+
+    // Warm the images next to the current one so swiping feels immediate.
+    LaunchedEffect(pagerState.currentPage, photos) {
+        val current = pagerState.currentPage
+        for (offset in listOf(-1, 1)) {
+            val neighbor = photos.getOrNull(current + offset) ?: continue
+            launch { runCatching { loadFullImage(neighbor) } }
+        }
+    }
+
+    fun share(entry: SmbEntry) {
+        if (sharing) return
+        sharing = true
+        scope.launch {
+            val file = runCatching { onShare(entry) }.getOrNull()
+            if (file == null) {
+                Toast.makeText(context, R.string.share_failed, Toast.LENGTH_SHORT).show()
+            } else {
+                runCatching { launchShare(context, file) }
+                    .onSuccess { onShared(entry) }
+                    .onFailure {
+                        Toast.makeText(context, R.string.share_failed, Toast.LENGTH_SHORT).show()
+                    }
+            }
+            sharing = false
+        }
+    }
+
+    val currentEntry = photos.getOrNull(pagerState.currentPage)
+    val review = currentEntry?.let { reviews[it.path.value] } ?: PhotoState()
 
     Surface(modifier = modifier.fillMaxSize(), color = Color.Black) {
         Column(
@@ -97,7 +154,7 @@ fun PhotoViewer(
                     )
                 }
                 Text(
-                    text = photos.getOrNull(pagerState.currentPage)?.name.orEmpty(),
+                    text = currentEntry?.name.orEmpty(),
                     color = Color.White,
                     style = MaterialTheme.typography.titleSmall,
                     maxLines = 1,
@@ -122,6 +179,89 @@ fun PhotoViewer(
                     loadThumbnail = loadThumbnail,
                     loadFullImage = loadFullImage,
                     onZoomChanged = { zoomed = it },
+                )
+            }
+
+            ViewerActions(
+                review = review,
+                sharing = sharing,
+                onKeeper = {
+                    currentEntry?.let {
+                        onRate(it, if (review.rating == Rating.KEEPER) Rating.NONE else Rating.KEEPER)
+                    }
+                },
+                onReject = {
+                    currentEntry?.let {
+                        onRate(it, if (review.rating == Rating.REJECT) Rating.NONE else Rating.REJECT)
+                    }
+                },
+                onInfo = { infoEntry = currentEntry },
+                onShare = { currentEntry?.let { share(it) } },
+            )
+        }
+    }
+
+    infoEntry?.let { entry ->
+        ExifSheet(
+            entry = entry,
+            loadExif = loadExif,
+            onDismiss = { infoEntry = null },
+        )
+    }
+}
+
+@Composable
+private fun ViewerActions(
+    review: PhotoState,
+    sharing: Boolean,
+    onKeeper: () -> Unit,
+    onReject: () -> Unit,
+    onInfo: () -> Unit,
+    onShare: () -> Unit,
+) {
+    val keeper = review.rating == Rating.KEEPER
+    val reject = review.rating == Rating.REJECT
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = onKeeper) {
+            Icon(
+                imageVector = if (keeper) Icons.Default.Star else Icons.Default.StarBorder,
+                contentDescription = stringResource(R.string.rate_keeper),
+                tint = if (keeper) KeeperColor else Color.White,
+            )
+        }
+        IconButton(onClick = onReject) {
+            Icon(
+                imageVector = Icons.Default.Block,
+                contentDescription = stringResource(R.string.rate_reject),
+                tint = if (reject) RejectColor else Color.White,
+            )
+        }
+        IconButton(onClick = onInfo) {
+            Icon(
+                imageVector = Icons.Default.Info,
+                contentDescription = stringResource(R.string.action_info),
+                tint = Color.White,
+            )
+        }
+        IconButton(onClick = onShare, enabled = !sharing) {
+            if (sharing) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Share,
+                    contentDescription = stringResource(R.string.action_share),
+                    tint = Color.White,
                 )
             }
         }
@@ -244,4 +384,19 @@ private fun ZoomableImage(
                 },
         )
     }
+}
+
+private fun launchShare(context: Context, file: File) {
+    val uri = FileProvider.getUriForFile(
+        context,
+        "${context.packageName}.fileprovider",
+        file,
+    )
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "image/jpeg"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri(file.name, uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(send, context.getString(R.string.share_chooser_title)))
 }

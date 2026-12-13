@@ -58,13 +58,7 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val factory = remember(container, shareId) {
                 viewModelFactory {
                     initializer {
-                        BrowserViewModel(
-                            settings = container.settings,
-                            clients = container.smbClients,
-                            thumbnails = { connection -> container.thumbnails(shareId, connection) },
-                            fullImages = { connection -> container.fullImages(shareId, connection) },
-                            shareId = shareId,
-                        )
+                        BrowserViewModel(container = container, shareId = shareId)
                     }
                 }
             }
@@ -87,9 +81,13 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onSortChange = viewModel::setSortOrder,
                 loadThumbnail = viewModel::thumbnail,
                 loadFullImage = viewModel::fullImage,
+                loadExif = viewModel::exif,
                 onOpenViewer = viewModel::openViewer,
                 onCloseViewer = viewModel::closeViewer,
                 onViewerPageChange = viewModel::setViewerPage,
+                onRate = viewModel::setRating,
+                onShare = viewModel::prepareShare,
+                onShared = viewModel::markShared,
             )
         }
 

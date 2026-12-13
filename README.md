@@ -23,9 +23,10 @@ Photoz is built around a thumbnail cache:
 - [x] Recursive folder browser with sorting
 - [x] Thumbnail grid using embedded-preview ranged reads
 - [ ] Full-screen viewer
-- [ ] Share to Snapseed without re-encoding (metadata preserved)
-- [ ] Review status: new / viewed / shared / done
-- [ ] Star (keeper) and reject marks with filters
+- [x] Share originals to Snapseed without re-encoding (metadata preserved)
+- [x] Review status: new / viewed / shared / done
+- [x] Star (keeper) and reject marks
+- [x] EXIF sheet (exposure, focus, camera, GPS)
 - [ ] Pinned workspaces and offline folders
 - [ ] Automatic "done" detection from the Snapseed output folder
 
