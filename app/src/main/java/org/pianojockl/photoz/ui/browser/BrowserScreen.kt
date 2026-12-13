@@ -22,6 +22,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Sort
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -30,6 +32,8 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,6 +45,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.pianojockl.photoz.R
+import org.pianojockl.photoz.data.settings.SortOrder
 import org.pianojockl.photoz.data.smb.SmbEntry
 import org.pianojockl.photoz.data.smb.SmbPath
 import org.pianojockl.photoz.ui.formatDate
@@ -63,6 +72,7 @@ fun BrowserScreen(
     onUp: () -> Unit,
     onJump: (Int) -> Unit,
     onRefresh: () -> Unit,
+    onSortChange: (SortOrder) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -92,6 +102,7 @@ fun BrowserScreen(
                     }
                 },
                 actions = {
+                    SortMenu(current = state.sortOrder, onSelect = onSortChange)
                     IconButton(onClick = onRefresh) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -125,6 +136,47 @@ fun BrowserScreen(
             }
         }
     }
+}
+
+@Composable
+private fun SortMenu(current: SortOrder, onSelect: (SortOrder) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.Sort,
+                contentDescription = stringResource(R.string.action_sort),
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            SortOrder.entries.forEach { order ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(order.labelRes())) },
+                    leadingIcon = {
+                        if (order == current) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                            )
+                        } else {
+                            Spacer(Modifier.size(24.dp))
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(order)
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun SortOrder.labelRes(): Int = when (this) {
+    SortOrder.NAME_ASC -> R.string.sort_name_asc
+    SortOrder.NAME_DESC -> R.string.sort_name_desc
+    SortOrder.DATE_NEWEST -> R.string.sort_date_newest
+    SortOrder.DATE_OLDEST -> R.string.sort_date_oldest
 }
 
 @Composable
@@ -359,6 +411,7 @@ private fun BrowserScreenPreview() {
             onUp = {},
             onJump = {},
             onRefresh = {},
+            onSortChange = {},
             onOpenSettings = {},
         )
     }

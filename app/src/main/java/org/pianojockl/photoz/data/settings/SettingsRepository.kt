@@ -18,6 +18,10 @@ class SettingsRepository(context: Context) {
 
     val connection: Flow<SmbConnection?> = store.data.map(::readConnection)
 
+    val sortOrder: Flow<SortOrder> = store.data.map { prefs ->
+        SortOrder.fromStorage(prefs[KEY_SORT_ORDER])
+    }
+
     suspend fun save(connection: SmbConnection) {
         val password = if (connection.guest || connection.password.isEmpty()) {
             null
@@ -35,6 +39,12 @@ class SettingsRepository(context: Context) {
             } else {
                 prefs[KEY_PASSWORD] = password
             }
+        }
+    }
+
+    suspend fun setSortOrder(order: SortOrder) {
+        store.edit { prefs ->
+            prefs[KEY_SORT_ORDER] = order.name
         }
     }
 
@@ -65,5 +75,6 @@ class SettingsRepository(context: Context) {
         val KEY_DOMAIN = stringPreferencesKey("domain")
         val KEY_PASSWORD = stringPreferencesKey("password")
         val KEY_GUEST = booleanPreferencesKey("guest")
+        val KEY_SORT_ORDER = stringPreferencesKey("sortOrder")
     }
 }

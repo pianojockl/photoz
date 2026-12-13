@@ -27,13 +27,16 @@ class SmbSession(connection: SmbConnection) : Closeable {
 
     private val context: CIFSContext = createContext(connection)
 
+    // jcifs-ng resolves child names relative to the *parent directory*, so every
+    // directory URL must end in a slash. Sharing the URL without one makes the
+    // last segment disappear ("share/folder" -> "share/").
     private val shareRoot: SmbFile = run {
         val hostRoot = SmbFile("smb://${connection.host.trim().trimEnd('/')}/", context)
-        SmbFile(hostRoot, SmbConnection.normalizeShare(connection.share))
+        SmbFile(hostRoot, "${SmbConnection.normalizeShare(connection.share)}/")
     }
 
     fun list(path: SmbPath): List<SmbEntry> = try {
-        val children = shareRootAt(path).listFiles() ?: emptyArray()
+        val children = directoryAt(path).listFiles() ?: emptyArray()
         buildList {
             for (child in children) {
                 val name = child.name.trimEnd('/')
@@ -55,7 +58,7 @@ class SmbSession(connection: SmbConnection) : Closeable {
     }
 
     fun openStream(path: SmbPath): InputStream = try {
-        shareRootAt(path).openInputStream()
+        fileAt(path).openInputStream()
     } catch (e: IOException) {
         throw e.toSmbFailure()
     }
@@ -64,12 +67,17 @@ class SmbSession(connection: SmbConnection) : Closeable {
         runCatching { context.close() }
     }
 
-    private fun shareRootAt(path: SmbPath): SmbFile {
+    private fun directoryAt(path: SmbPath): SmbFile {
         var file = shareRoot
         for (segment in path.segments) {
-            file = SmbFile(file, segment)
+            file = SmbFile(file, "$segment/")
         }
         return file
+    }
+
+    private fun fileAt(path: SmbPath): SmbFile {
+        val parent = path.parent() ?: SmbPath.Root
+        return SmbFile(directoryAt(parent), path.name)
     }
 
     private companion object {

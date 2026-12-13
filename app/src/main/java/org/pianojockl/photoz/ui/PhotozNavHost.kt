@@ -45,6 +45,7 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onUp = viewModel::up,
                 onJump = viewModel::jumpTo,
                 onRefresh = viewModel::refresh,
+                onSortChange = viewModel::setSortOrder,
                 onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
             )
         }
