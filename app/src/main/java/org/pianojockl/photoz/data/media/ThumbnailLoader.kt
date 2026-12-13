@@ -163,7 +163,7 @@ class ThumbnailLoader(
 
     private fun cacheKey(entry: SmbEntry): String {
         val digest = MessageDigest.getInstance("SHA-256")
-        val material = "$shareId|${entry.path.value}|${entry.sizeBytes}|${entry.modifiedAt}|v1"
+        val material = "$shareId|${entry.path.value}|${entry.sizeBytes}|${entry.modifiedAt}|v2"
         return digest.digest(material.toByteArray(Charsets.UTF_8))
             .joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
     }
