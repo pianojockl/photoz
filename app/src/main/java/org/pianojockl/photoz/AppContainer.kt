@@ -1,6 +1,7 @@
 package org.pianojockl.photoz
 
 import android.content.Context
+import org.pianojockl.photoz.data.media.FullImageLoader
 import org.pianojockl.photoz.data.media.ThumbnailLoader
 import org.pianojockl.photoz.data.settings.SettingsRepository
 import org.pianojockl.photoz.data.smb.SmbClientProvider
@@ -16,4 +17,7 @@ class AppContainer(context: Context) {
 
     fun thumbnails(shareId: String, connection: SmbConnection): ThumbnailLoader =
         ThumbnailLoader(appContext, smbClients, connection, shareId)
+
+    fun fullImages(shareId: String, connection: SmbConnection): FullImageLoader =
+        FullImageLoader(appContext, smbClients, connection, shareId)
 }

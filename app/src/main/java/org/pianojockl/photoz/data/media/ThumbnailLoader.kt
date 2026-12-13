@@ -2,8 +2,6 @@ package org.pianojockl.photoz.data.media
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Matrix
 import android.util.LruCache
 import androidx.exifinterface.media.ExifInterface
 import kotlinx.coroutines.Dispatchers
@@ -16,8 +14,6 @@ import org.pianojockl.photoz.data.smb.SmbEntry
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.MessageDigest
-import kotlin.math.max
-import kotlin.math.roundToInt
 
 /**
  * Produces and caches small previews for photos on an SMB share.
@@ -62,7 +58,7 @@ class ThumbnailLoader(
     private suspend fun generate(entry: SmbEntry, file: File): Bitmap? {
         val session = clients.session(connection)
         val head = runCatching { session.readRange(entry.path, 0, HEAD_BYTES) }.getOrNull()
-        val orientation = orientationOf(head)
+        val orientation = BitmapTools.orientationOf(head)
 
         if (head != null) {
             val preview = MpfPreview.find(head, entry.sizeBytes)
@@ -70,85 +66,20 @@ class ThumbnailLoader(
                 runCatching { session.readRange(entry.path, preview.offset, preview.length) }
                     .getOrNull()
                     ?.let { bytes ->
-                        decodeScaled(bytes)?.let { return save(file, applyOrientation(it, orientation)) }
+                        BitmapTools.decodeScaled(bytes, MAX_EDGE, orientation)?.let { return save(file, it) }
                     }
             }
 
             runCatching { ExifInterface(ByteArrayInputStream(head)).thumbnailBytes }
                 .getOrNull()
                 ?.let { bytes ->
-                    decodeScaled(bytes)?.let { return save(file, applyOrientation(it, orientation)) }
+                    BitmapTools.decodeScaled(bytes, MAX_EDGE, orientation)?.let { return save(file, it) }
                 }
         }
 
         val full = runCatching { session.readAll(entry.path, MAX_FULL_BYTES) }.getOrNull() ?: return null
-        val fullOrientation = if (head == null) orientationOf(full) else orientation
-        return decodeScaled(full)?.let { save(file, applyOrientation(it, fullOrientation)) }
-    }
-
-    /**
-     * Applies the EXIF orientation. Cameras store portrait shots as landscape
-     * pixels plus a rotation flag, which BitmapFactory does not honour.
-     */
-    private fun applyOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
-        val matrix = Matrix()
-        when (orientation) {
-            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.setScale(-1f, 1f)
-            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.setRotate(180f)
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.setScale(1f, -1f)
-            ExifInterface.ORIENTATION_TRANSPOSE -> {
-                matrix.setRotate(90f)
-                matrix.postScale(-1f, 1f)
-            }
-
-            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.setRotate(90f)
-            ExifInterface.ORIENTATION_TRANSVERSE -> {
-                matrix.setRotate(-90f)
-                matrix.postScale(-1f, 1f)
-            }
-
-            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.setRotate(-90f)
-            else -> return bitmap
-        }
-        val rotated = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-        if (rotated !== bitmap) bitmap.recycle()
-        return rotated
-    }
-
-    private fun orientationOf(bytes: ByteArray?): Int {
-        if (bytes == null) return ExifInterface.ORIENTATION_NORMAL
-        return runCatching {
-            ExifInterface(ByteArrayInputStream(bytes)).getAttributeInt(
-                ExifInterface.TAG_ORIENTATION,
-                ExifInterface.ORIENTATION_NORMAL,
-            )
-        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-    }
-
-    private fun decodeScaled(bytes: ByteArray): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
-        var sampleSize = 1
-        while (max(bounds.outWidth, bounds.outHeight) / (sampleSize * 2) >= MAX_EDGE) {
-            sampleSize *= 2
-        }
-        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
-
-        val longest = max(decoded.width, decoded.height)
-        if (longest <= MAX_EDGE) return decoded
-
-        val scale = MAX_EDGE.toFloat() / longest
-        val scaled = Bitmap.createScaledBitmap(
-            decoded,
-            (decoded.width * scale).roundToInt().coerceAtLeast(1),
-            (decoded.height * scale).roundToInt().coerceAtLeast(1),
-            true,
-        )
-        if (scaled !== decoded) decoded.recycle()
-        return scaled
+        val fullOrientation = if (head == null) BitmapTools.orientationOf(full) else orientation
+        return BitmapTools.decodeScaled(full, MAX_EDGE, fullOrientation)?.let { save(file, it) }
     }
 
     private fun save(file: File, bitmap: Bitmap): Bitmap {

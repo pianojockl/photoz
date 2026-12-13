@@ -7,6 +7,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.pianojockl.photoz.data.media.FullImageLoader
 import org.pianojockl.photoz.data.media.ThumbnailLoader
 import org.pianojockl.photoz.data.settings.SettingsRepository
 import org.pianojockl.photoz.data.settings.ShareProfile
@@ -44,6 +46,7 @@ class BrowserViewModel(
     private val settings: SettingsRepository,
     private val clients: SmbClientProvider,
     private val thumbnails: (SmbConnection) -> ThumbnailLoader,
+    private val fullImages: (SmbConnection) -> FullImageLoader,
     private val shareId: String,
 ) : ViewModel() {
 
@@ -54,7 +57,13 @@ class BrowserViewModel(
     private var loader: ThumbnailLoader? = null
 
     @Volatile
+    private var fullLoader: FullImageLoader? = null
+
+    @Volatile
     private var loaderConnection: SmbConnection? = null
+
+    private val _viewerIndex = MutableStateFlow<Int?>(null)
+    val viewerIndex: StateFlow<Int?> = _viewerIndex.asStateFlow()
 
     val state: StateFlow<BrowserState> = combine(
         settings.profiles,
@@ -77,6 +86,21 @@ class BrowserViewModel(
 
     /** Loads (or reuses) the cached preview for one photo. */
     suspend fun thumbnail(entry: SmbEntry): Bitmap? = loader?.load(entry)
+
+    /** Loads the (downscaled) full-resolution image for one photo. */
+    suspend fun fullImage(entry: SmbEntry): Bitmap? = fullLoader?.load(entry)
+
+    fun openViewer(index: Int) {
+        _viewerIndex.value = index
+    }
+
+    fun closeViewer() {
+        _viewerIndex.value = null
+    }
+
+    fun setViewerPage(index: Int) {
+        _viewerIndex.value = index
+    }
 
     fun open(path: SmbPath) {
         if (path == stack.value.last()) return
@@ -146,6 +170,7 @@ class BrowserViewModel(
         if (existing != null && loaderConnection == connection) return existing
         return thumbnails(connection).also {
             loader = it
+            fullLoader = fullImages(connection)
             loaderConnection = connection
         }
     }

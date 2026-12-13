@@ -62,6 +62,7 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                             settings = container.settings,
                             clients = container.smbClients,
                             thumbnails = { connection -> container.thumbnails(shareId, connection) },
+                            fullImages = { connection -> container.fullImages(shareId, connection) },
                             shareId = shareId,
                         )
                     }
@@ -69,11 +70,15 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             }
             val viewModel: BrowserViewModel = viewModel(factory = factory)
             val state by viewModel.state.collectAsStateWithLifecycle()
+            val viewerIndex by viewModel.viewerIndex.collectAsStateWithLifecycle()
 
-            BackHandler(enabled = state.canGoUp) { viewModel.up() }
+            BackHandler(enabled = viewerIndex != null || state.canGoUp) {
+                if (viewerIndex != null) viewModel.closeViewer() else viewModel.up()
+            }
 
             BrowserScreen(
                 state = state,
+                viewerIndex = viewerIndex,
                 onOpen = viewModel::open,
                 onUp = viewModel::up,
                 onBackToShares = { navController.popBackStack() },
@@ -81,6 +86,10 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onRefresh = viewModel::refresh,
                 onSortChange = viewModel::setSortOrder,
                 loadThumbnail = viewModel::thumbnail,
+                loadFullImage = viewModel::fullImage,
+                onOpenViewer = viewModel::openViewer,
+                onCloseViewer = viewModel::closeViewer,
+                onViewerPageChange = viewModel::setViewerPage,
             )
         }
 

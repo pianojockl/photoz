@@ -1,0 +1,91 @@
+package org.pianojockl.photoz.data.media
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.util.LruCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import org.pianojockl.photoz.data.smb.SmbClientProvider
+import org.pianojockl.photoz.data.smb.SmbConnection
+import org.pianojockl.photoz.data.smb.SmbEntry
+import java.io.File
+import java.security.MessageDigest
+
+/**
+ * Loads a screen-sized version of a photo on demand.
+ *
+ * The original JPEG is downloaded once, decoded to at most [MAX_EDGE] pixels
+ * (long edge) with the EXIF orientation applied, and cached as a JPEG on disk.
+ * That is plenty for a phone screen while keeping the cache small.
+ */
+class FullImageLoader(
+    context: Context,
+    private val clients: SmbClientProvider,
+    private val connection: SmbConnection,
+    private val shareId: String,
+) {
+
+    private val baseDir = File(context.filesDir, "full/$shareId")
+    private val memory = object : LruCache<String, Bitmap>(MEMORY_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+    }
+    private val permits = Semaphore(MAX_PARALLEL_LOADS)
+
+    suspend fun load(entry: SmbEntry): Bitmap? {
+        if (!entry.isPhoto) return null
+        val key = cacheKey(entry)
+        memory.get(key)?.let { return it }
+
+        return withContext(Dispatchers.IO) {
+            permits.withPermit {
+                memory.get(key)?.let { return@withPermit it }
+                val file = cacheFile(key)
+                val bitmap = if (file.isFile) {
+                    android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                } else {
+                    generate(entry, file)
+                }
+                if (bitmap != null) memory.put(key, bitmap)
+                bitmap
+            }
+        }
+    }
+
+    private suspend fun generate(entry: SmbEntry, file: File): Bitmap? {
+        val session = clients.session(connection)
+        val bytes = runCatching { session.readAll(entry.path, MAX_BYTES) }.getOrNull() ?: return null
+        val orientation = BitmapTools.orientationOf(bytes)
+        val bitmap = BitmapTools.decodeScaled(bytes, MAX_EDGE, orientation) ?: return null
+        save(file, bitmap)
+        return bitmap
+    }
+
+    private fun save(file: File, bitmap: Bitmap) {
+        file.parentFile?.mkdirs()
+        runCatching {
+            file.outputStream().use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, out)
+            }
+        }
+    }
+
+    private fun cacheKey(entry: SmbEntry): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val material = "$shareId|${entry.path.value}|${entry.sizeBytes}|${entry.modifiedAt}|full-v1"
+        return digest.digest(material.toByteArray(Charsets.UTF_8))
+            .joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+    }
+
+    private fun cacheFile(key: String): File =
+        File(File(baseDir, key.substring(0, 2)), "$key.jpg")
+
+    private companion object {
+        const val MAX_EDGE = 2048
+        const val JPEG_QUALITY = 90
+        const val MEMORY_BYTES = 48 * 1024 * 1024
+        const val MAX_PARALLEL_LOADS = 2
+        const val MAX_BYTES = 64L * 1024 * 1024
+    }
+}

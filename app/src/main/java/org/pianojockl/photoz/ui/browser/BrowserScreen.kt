@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,11 +72,13 @@ import org.pianojockl.photoz.data.settings.SortOrder
 import org.pianojockl.photoz.data.smb.SmbEntry
 import org.pianojockl.photoz.data.smb.SmbPath
 import org.pianojockl.photoz.ui.formatDate
+import org.pianojockl.photoz.ui.viewer.PhotoViewer
 import org.pianojockl.photoz.ui.theme.PhotozTheme
 
 @Composable
 fun BrowserScreen(
     state: BrowserState,
+    viewerIndex: Int?,
     onOpen: (SmbPath) -> Unit,
     onUp: () -> Unit,
     onBackToShares: () -> Unit,
@@ -83,10 +86,15 @@ fun BrowserScreen(
     onRefresh: () -> Unit,
     onSortChange: (SortOrder) -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
+    loadFullImage: suspend (SmbEntry) -> Bitmap?,
+    onOpenViewer: (Int) -> Unit,
+    onCloseViewer: () -> Unit,
+    onViewerPageChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    Box(modifier = modifier.fillMaxSize()) {
     Scaffold(
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
                 title = {
@@ -138,10 +146,24 @@ fun BrowserScreen(
                     state = state,
                     onOpen = onOpen,
                     onJump = onJump,
+                    onOpenViewer = onOpenViewer,
                     loadThumbnail = loadThumbnail,
                 )
             }
         }
+    }
+
+    val index = viewerIndex
+    if (index != null && state.photos.isNotEmpty()) {
+        PhotoViewer(
+            photos = state.photos,
+            initialIndex = index,
+            onClose = onCloseViewer,
+            onPageChange = onViewerPageChange,
+            loadThumbnail = loadThumbnail,
+            loadFullImage = loadFullImage,
+        )
+    }
     }
 }
 
@@ -191,6 +213,7 @@ private fun ContentGrid(
     state: BrowserState,
     onOpen: (SmbPath) -> Unit,
     onJump: (Int) -> Unit,
+    onOpenViewer: (Int) -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
 ) {
     val gridState = rememberLazyGridState()
@@ -257,11 +280,15 @@ private fun ContentGrid(
                     modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 4.dp),
                 )
             }
-            items(
+            itemsIndexed(
                 items = state.photos,
-                key = { "photo:${it.path.value}" },
-            ) { photo ->
-                PhotoCell(entry = photo, loadThumbnail = loadThumbnail)
+                key = { _, photo -> "photo:${photo.path.value}" },
+            ) { index, photo ->
+                PhotoCell(
+                    entry = photo,
+                    onClick = { onOpenViewer(index) },
+                    loadThumbnail = loadThumbnail,
+                )
             }
         }
 
@@ -340,7 +367,11 @@ private fun FolderRow(folder: SmbEntry, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PhotoCell(entry: SmbEntry, loadThumbnail: suspend (SmbEntry) -> Bitmap?) {
+private fun PhotoCell(
+    entry: SmbEntry,
+    onClick: () -> Unit,
+    loadThumbnail: suspend (SmbEntry) -> Bitmap?,
+) {
     val thumbnail by produceState<Bitmap?>(
         initialValue = null,
         key1 = entry.path.value,
@@ -354,7 +385,8 @@ private fun PhotoCell(entry: SmbEntry, loadThumbnail: suspend (SmbEntry) -> Bitm
         modifier = Modifier
             .aspectRatio(1f)
             .clip(RoundedCornerShape(6.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         val bitmap = thumbnail
@@ -455,10 +487,15 @@ private fun BrowserScreenPreview() {
             onOpen = {},
             onUp = {},
             onBackToShares = {},
+            viewerIndex = null,
             onJump = {},
             onRefresh = {},
             onSortChange = {},
             loadThumbnail = { null },
+            loadFullImage = { null },
+            onOpenViewer = {},
+            onCloseViewer = {},
+            onViewerPageChange = {},
         )
     }
 }
