@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -47,7 +48,9 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -190,7 +193,39 @@ private fun ContentGrid(
     onJump: (Int) -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
 ) {
+    val gridState = rememberLazyGridState()
+    val savedPositions = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
+    var currentPath by remember { mutableStateOf(state.path.value) }
+
+    LaunchedEffect(state.path.value) {
+        if (state.path.value != currentPath) {
+            currentPath = state.path.value
+            val saved = savedPositions[state.path.value]
+            if (saved == null) {
+                gridState.scrollToItem(0)
+            } else {
+                gridState.scrollToItem(saved.first, saved.second)
+            }
+        }
+    }
+
+    // Remember where we were before leaving a folder, so returning to the
+    // parent lands on the folder we just came out of.
+    val rememberPosition = {
+        savedPositions[state.path.value] =
+            gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+    }
+    val openFolder: (SmbPath) -> Unit = { path ->
+        rememberPosition()
+        onOpen(path)
+    }
+    val jumpTo: (Int) -> Unit = { index ->
+        rememberPosition()
+        onJump(index)
+    }
+
     LazyVerticalGrid(
+        state = gridState,
         columns = GridCells.Adaptive(minSize = 104.dp),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 4.dp, end = 4.dp, bottom = 24.dp),
@@ -198,7 +233,7 @@ private fun ContentGrid(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         item(key = "breadcrumbs", span = { GridItemSpan(maxLineSpan) }) {
-            Breadcrumbs(state = state, onJump = onJump)
+            Breadcrumbs(state = state, onJump = jumpTo)
         }
 
         items(
@@ -206,7 +241,7 @@ private fun ContentGrid(
             key = { "folder:${it.path.value}" },
             span = { GridItemSpan(maxLineSpan) },
         ) { folder ->
-            FolderRow(folder = folder, onClick = { onOpen(folder.path) })
+            FolderRow(folder = folder, onClick = { openFolder(folder.path) })
         }
 
         if (state.photos.isNotEmpty()) {
