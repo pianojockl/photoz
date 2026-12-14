@@ -5,8 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.widget.Toast
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -43,12 +42,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -64,6 +63,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.pianojockl.photoz.R
 import org.pianojockl.photoz.data.db.PhotoState
@@ -339,12 +339,13 @@ private fun ZoomableImage(
     onZoomChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scale = remember(bitmap) { Animatable(1f) }
-    val offset = remember(bitmap) { Animatable(Offset.Zero, Offset.VectorConverter) }
+    var scale by remember(bitmap) { mutableFloatStateOf(1f) }
+    var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
+    var animation by remember(bitmap) { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(scale) {
-        snapshotFlow { scale.value > 1.01f }.collect { onZoomChanged(it) }
+        onZoomChanged(scale > 1.01f)
     }
 
     Box(
@@ -352,7 +353,7 @@ private fun ZoomableImage(
             .pointerInput(bitmap) {
                 detectTapGestures(
                     onDoubleTap = { tap ->
-                        val targetScale = if (scale.value > 1.01f) 1f else DOUBLE_TAP_SCALE
+                        val targetScale = if (scale > 1.01f) 1f else DOUBLE_TAP_SCALE
                         val center = Offset(size.width / 2f, size.height / 2f)
                         val targetOffset = if (targetScale == 1f) {
                             Offset.Zero
@@ -364,9 +365,21 @@ private fun ZoomableImage(
                                 size = size,
                             )
                         }
-                        scope.launch {
-                            launch { scale.animateTo(targetScale, tween(DOUBLE_TAP_MILLIS)) }
-                            offset.animateTo(targetOffset, tween(DOUBLE_TAP_MILLIS))
+                        val startScale = scale
+                        val startOffset = offset
+                        animation?.cancel()
+                        animation = scope.launch {
+                            animate(
+                                initialValue = 0f,
+                                targetValue = 1f,
+                                animationSpec = tween(DOUBLE_TAP_MILLIS),
+                            ) { fraction, _ ->
+                                scale = startScale + (targetScale - startScale) * fraction
+                                offset = Offset(
+                                    startOffset.x + (targetOffset.x - startOffset.x) * fraction,
+                                    startOffset.y + (targetOffset.y - startOffset.y) * fraction,
+                                )
+                            }
                         }
                     },
                 )
@@ -374,12 +387,11 @@ private fun ZoomableImage(
             .pointerInput(bitmap) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
-                    scale.stop()
-                    offset.stop()
+                    animation?.cancel()
                     var event: PointerEvent
                     do {
                         event = awaitPointerEvent()
-                        val oldScale = scale.value
+                        val oldScale = scale
                         val multiTouch = event.changes.size >= 2
                         val zoom = if (multiTouch) event.calculateZoom() else 1f
                         val pan = event.calculatePan()
@@ -389,13 +401,13 @@ private fun ZoomableImage(
                             val anchored = if (multiTouch) {
                                 val centroid = event.calculateCentroid(useCurrent = false)
                                 val center = Offset(size.width / 2f, size.height / 2f)
-                                offset.value * ratio + (centroid - center) * (1f - ratio)
+                                offset * ratio + (centroid - center) * (1f - ratio)
                             } else {
-                                offset.value
+                                offset
                             }
                             val moved = if (newScale <= 1f) Offset.Zero else anchored + pan
-                            if (newScale != oldScale) scale.snapTo(newScale)
-                            offset.snapTo(clampOffset(moved, newScale, size))
+                            scale = newScale
+                            offset = clampOffset(moved, newScale, size)
                             event.changes.forEach { it.consume() }
                         }
                     } while (event.changes.any { it.pressed })
@@ -410,10 +422,10 @@ private fun ZoomableImage(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = scale.value
-                    scaleY = scale.value
-                    translationX = offset.value.x
-                    translationY = offset.value.y
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = offset.x
+                    translationY = offset.y
                 },
         )
     }
