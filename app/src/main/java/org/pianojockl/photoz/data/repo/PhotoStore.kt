@@ -11,7 +11,7 @@ import org.pianojockl.photoz.data.smb.SmbEntry
 
 /**
  * Persists review state. Rows are created lazily the first time a photo is
- * opened, rated or shared, so browsing a large folder does not write anything.
+ * rated or shared, so browsing a large folder does not write anything.
  */
 class PhotoStore(private val dao: PhotoDao) {
 
@@ -20,17 +20,8 @@ class PhotoStore(private val dao: PhotoDao) {
             photos.associate { photo -> photo.path to PhotoState(photo.status, photo.rating) }
         }
 
-    suspend fun markViewed(shareId: String, entry: SmbEntry) = update(shareId, entry) { photo ->
-        if (photo.status == ReviewStatus.NEW) photo.copy(status = ReviewStatus.VIEWED) else photo
-    }
-
     suspend fun markShared(shareId: String, entry: SmbEntry) = update(shareId, entry) { photo ->
         if (photo.status == ReviewStatus.DONE) photo else photo.copy(status = ReviewStatus.SHARED)
-    }
-
-    /** Puts a photo back into the "unseen" queue without touching its rating. */
-    suspend fun markUnseen(shareId: String, entry: SmbEntry) = update(shareId, entry) { photo ->
-        photo.copy(status = ReviewStatus.NEW)
     }
 
     suspend fun setRating(shareId: String, entry: SmbEntry, rating: Rating) =

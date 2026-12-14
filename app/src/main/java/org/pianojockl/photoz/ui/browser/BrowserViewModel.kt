@@ -1,6 +1,7 @@
 package org.pianojockl.photoz.ui.browser
 
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -60,6 +61,8 @@ data class IndexState(
 
 sealed interface BrowserEvent {
     data object PinLimitReached : BrowserEvent
+
+    data class Exported(val exported: Int, val failed: Int) : BrowserEvent
 }
 
 data class BrowserState(
@@ -136,8 +139,7 @@ class BrowserViewModel(
 
     /**
      * The photo list the viewer is paging through. Frozen when the viewer
-     * opens so that marking photos as seen cannot shift the pager (which used
-     * to skip a photo under the "unseen" filter).
+     * opens so rating or filtering cannot shift the pager under your finger.
      */
     private val _viewerPhotos = MutableStateFlow<List<SmbEntry>>(emptyList())
     val viewerPhotos: StateFlow<List<SmbEntry>> = _viewerPhotos.asStateFlow()
@@ -371,13 +373,13 @@ class BrowserViewModel(
         }
     }
 
-    /** Puts every selected photo back into the unseen queue. */
-    fun markAllUnseen(entries: List<SmbEntry>) {
+    /** Copies the selected originals into a user-chosen SAF folder. */
+    fun export(entries: List<SmbEntry>, treeUri: Uri) {
+        val current = profile ?: return
         if (entries.isEmpty()) return
-        viewModelScope.launch(Dispatchers.IO) {
-            entries.forEach { entry ->
-                container.photos.markUnseen(shareId, entry)
-            }
+        viewModelScope.launch {
+            val result = container.exporter.export(current.connection, shareId, treeUri, entries)
+            _events.emit(BrowserEvent.Exported(result.exported, result.failed))
         }
     }
 
@@ -523,9 +525,6 @@ class BrowserViewModel(
 
     fun setViewerPage(index: Int, entry: SmbEntry) {
         _viewerIndex.value = index
-        viewModelScope.launch {
-            container.photos.markViewed(shareId, entry)
-        }
     }
 
     fun open(path: SmbPath) {

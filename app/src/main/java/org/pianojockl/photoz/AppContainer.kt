@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.pianojockl.photoz.data.db.PhotozDatabase
+import org.pianojockl.photoz.data.export.PhotoExporter
 import org.pianojockl.photoz.data.media.ExifLoader
 import org.pianojockl.photoz.data.media.FullImageLoader
 import org.pianojockl.photoz.data.media.ThumbnailLoader
@@ -55,6 +56,7 @@ class AppContainer(context: Context) {
     val exifIndex = ExifIndexStore(database.photoExifDao())
     val workspaces = WorkspaceStore(database.workspaceDao(), database.offlineFolderDao())
     val cache = CacheManager(appContext, database.photoExifDao())
+    val exporter = PhotoExporter(appContext, smbClients, offlineFiles)
 
     init {
         scope.launch { shares.cleanup() }

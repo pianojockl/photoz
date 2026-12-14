@@ -23,18 +23,18 @@ Photoz is built around a thumbnail cache:
 - [x] Recursive folder browser with sorting
 - [x] Thumbnail grid using embedded-preview ranged reads
 - [x] Grid layout: 2–4 columns, square / 3:2 / whole-photo / mixed-orientation tiles
-- [x] Full-screen viewer
+- [x] Full-screen viewer with pinch zoom, pan and double-tap zoom
 - [x] Share originals to Snapseed without re-encoding (metadata preserved)
-- [x] Review status: new / viewed / shared / done
+- [x] Review status: shared / done (drives the done checks)
 - [x] Star (keeper) and reject marks
-- [x] Multi-select with long press: rate, reject or re-queue in bulk
+- [x] Multi-select with long press: rate or reject in bulk, or export the originals
 - [x] EXIF sheet (exposure, focus, camera, GPS)
 - [x] Group a folder by ISO, aperture, shutter, focal length, lens or date
 - [x] Pinned workspaces and offline folders (previews or originals)
 - [x] Long-press a folder to choose previews, originals or remove its offline copy
 - [x] Archive folders (sorted to the bottom, optionally hidden) and a scrollbar in the gallery
 - [x] Storage overview: cache sizes and per-part deletion (thumbnails, full-size, shares, EXIF index)
-- [x] Filters: unseen, seen, keepers, rejects
+- [x] Filters: all photos, keepers, rejects
 - [ ] Automatic "done" detection from the Snapseed output folder
 
 ## Building

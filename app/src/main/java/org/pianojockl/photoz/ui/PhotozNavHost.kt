@@ -135,6 +135,21 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                             R.string.pin_limit,
                             Toast.LENGTH_SHORT,
                         ).show()
+
+                        is BrowserEvent.Exported -> {
+                            val message = when {
+                                event.failed == 0 && event.exported > 0 ->
+                                    context.getString(R.string.export_done, event.exported)
+                                event.exported > 0 ->
+                                    context.getString(
+                                        R.string.export_partial,
+                                        event.exported,
+                                        event.failed,
+                                    )
+                                else -> context.getString(R.string.export_failed)
+                            }
+                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
             }
@@ -167,7 +182,7 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onViewerPageChange = viewModel::setViewerPage,
                 onRate = viewModel::setRating,
                 onRateAll = viewModel::rateAll,
-                onMarkAllUnseen = viewModel::markAllUnseen,
+                onExport = viewModel::export,
                 onShare = viewModel::prepareShare,
                 onShared = viewModel::markShared,
                 onGroupChange = viewModel::setGroupBy,

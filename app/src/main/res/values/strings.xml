@@ -49,7 +49,6 @@
     <string name="settings_test_failed">Connection failed: %1$s</string>
 
     <string name="browser_all_shares">All shares</string>
-    <string name="browser_reviewed">%1$d of %2$d viewed</string>
     <string name="browser_empty">This folder is empty.</string>
     <string name="browser_folder">Folder</string>
     <string name="browser_breadcrumb_root">Share</string>
@@ -68,7 +67,7 @@
     <string name="deselect_all">Deselect all</string>
     <string name="selection_keeper">Keeper</string>
     <string name="selection_reject">Reject</string>
-    <string name="selection_unseen">Unseen</string>
+    <string name="selection_export">Export</string>
 
     <string name="grid_layout">Grid layout</string>
     <string name="grid_columns">Columns</string>
@@ -135,10 +134,11 @@
     <string name="more">More</string>
     <string name="filter_by">Filter</string>
     <string name="filter_all">All photos</string>
-    <string name="filter_unseen">Unseen</string>
-    <string name="filter_seen">Seen</string>
     <string name="filter_keepers">Keepers (★)</string>
     <string name="filter_rejects">Rejects (✗)</string>
+    <string name="export_done">%1$d photos exported</string>
+    <string name="export_partial">%1$d exported, %2$d failed</string>
+    <string name="export_failed">Could not export the selected photos</string>
     <string name="filter_showing">%1$d of %2$d photos</string>
     <string name="filter_empty">No photos match this filter.</string>
     <string name="filter_show_all">Show all photos</string>

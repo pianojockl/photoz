@@ -5,11 +5,16 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.widget.Toast
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,12 +43,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -56,6 +61,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.launch
@@ -333,48 +339,68 @@ private fun ZoomableImage(
     onZoomChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var scale by remember(bitmap) { mutableFloatStateOf(1f) }
-    var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
+    val scale = remember(bitmap) { Animatable(1f) }
+    val offset = remember(bitmap) { Animatable(Offset.Zero, Offset.VectorConverter) }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(scale) {
-        onZoomChanged(scale > 1.01f)
+        snapshotFlow { scale.value > 1.01f }.collect { onZoomChanged(it) }
     }
 
     Box(
-        modifier = modifier.pointerInput(bitmap) {
-            awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false)
-                var event: PointerEvent
-                do {
-                    event = awaitPointerEvent()
-                    if (event.changes.size >= 2) {
-                        val newScale = (scale * event.calculateZoom()).coerceIn(1f, 6f)
-                        val pan = event.calculatePan()
-                        val maxX = (newScale - 1f) * size.width / 2f
-                        val maxY = (newScale - 1f) * size.height / 2f
-                        offset = if (newScale <= 1f) {
+        modifier = modifier
+            .pointerInput(bitmap) {
+                detectTapGestures(
+                    onDoubleTap = { tap ->
+                        val targetScale = if (scale.value > 1.01f) 1f else DOUBLE_TAP_SCALE
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        val targetOffset = if (targetScale == 1f) {
                             Offset.Zero
                         } else {
-                            Offset(
-                                (offset.x + pan.x).coerceIn(-maxX, maxX),
-                                (offset.y + pan.y).coerceIn(-maxY, maxY),
+                            // Keep the tapped point under the finger while zooming.
+                            clampOffset(
+                                offset = (tap - center) * (1f - targetScale),
+                                scale = targetScale,
+                                size = size,
                             )
                         }
-                        scale = newScale
-                        event.changes.forEach { it.consume() }
-                    } else if (scale > 1f) {
-                        val pan = event.calculatePan()
-                        val maxX = (scale - 1f) * size.width / 2f
-                        val maxY = (scale - 1f) * size.height / 2f
-                        offset = Offset(
-                            (offset.x + pan.x).coerceIn(-maxX, maxX),
-                            (offset.y + pan.y).coerceIn(-maxY, maxY),
-                        )
-                        event.changes.forEach { it.consume() }
-                    }
-                } while (event.changes.any { it.pressed })
+                        scope.launch {
+                            launch { scale.animateTo(targetScale, tween(DOUBLE_TAP_MILLIS)) }
+                            offset.animateTo(targetOffset, tween(DOUBLE_TAP_MILLIS))
+                        }
+                    },
+                )
             }
-        },
+            .pointerInput(bitmap) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    scale.stop()
+                    offset.stop()
+                    var event: PointerEvent
+                    do {
+                        event = awaitPointerEvent()
+                        val oldScale = scale.value
+                        val multiTouch = event.changes.size >= 2
+                        val zoom = if (multiTouch) event.calculateZoom() else 1f
+                        val pan = event.calculatePan()
+                        if (multiTouch || oldScale > 1f) {
+                            val newScale = (oldScale * zoom).coerceIn(1f, MAX_SCALE)
+                            val ratio = newScale / oldScale
+                            val anchored = if (multiTouch) {
+                                val centroid = event.calculateCentroid(useCurrent = false)
+                                val center = Offset(size.width / 2f, size.height / 2f)
+                                offset.value * ratio + (centroid - center) * (1f - ratio)
+                            } else {
+                                offset.value
+                            }
+                            val moved = if (newScale <= 1f) Offset.Zero else anchored + pan
+                            if (newScale != oldScale) scale.snapTo(newScale)
+                            offset.snapTo(clampOffset(moved, newScale, size))
+                            event.changes.forEach { it.consume() }
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         Image(
@@ -384,14 +410,27 @@ private fun ZoomableImage(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    translationX = offset.x
-                    translationY = offset.y
+                    scaleX = scale.value
+                    scaleY = scale.value
+                    translationX = offset.value.x
+                    translationY = offset.value.y
                 },
         )
     }
 }
+
+private fun clampOffset(offset: Offset, scale: Float, size: IntSize): Offset {
+    val maxX = (scale - 1f) * size.width / 2f
+    val maxY = (scale - 1f) * size.height / 2f
+    return Offset(
+        offset.x.coerceIn(-maxX, maxX),
+        offset.y.coerceIn(-maxY, maxY),
+    )
+}
+
+private const val MAX_SCALE = 6f
+private const val DOUBLE_TAP_SCALE = 2.5f
+private const val DOUBLE_TAP_MILLIS = 220
 
 private fun launchShare(context: Context, file: File) {
     val uri = FileProvider.getUriForFile(

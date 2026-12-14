@@ -2,7 +2,11 @@
 
 package org.pianojockl.photoz.ui.browser
 
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -95,6 +99,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -107,7 +112,6 @@ import org.pianojockl.photoz.data.db.OfflineFolderEntity
 import org.pianojockl.photoz.data.db.PhotoExifEntity
 import org.pianojockl.photoz.data.db.PhotoState
 import org.pianojockl.photoz.data.db.Rating
-import org.pianojockl.photoz.data.db.ReviewStatus
 import org.pianojockl.photoz.data.media.PhotoExif
 import org.pianojockl.photoz.data.settings.GridColumns
 import org.pianojockl.photoz.data.settings.GroupBy
@@ -151,7 +155,7 @@ fun BrowserScreen(
     onViewerPageChange: (Int, SmbEntry) -> Unit,
     onRate: (SmbEntry, Rating) -> Unit,
     onRateAll: (List<SmbEntry>, Rating) -> Unit,
-    onMarkAllUnseen: (List<SmbEntry>) -> Unit,
+    onExport: (List<SmbEntry>, Uri) -> Unit,
     onShare: suspend (SmbEntry) -> File?,
     onShared: (SmbEntry) -> Unit,
     onGroupChange: (GroupBy) -> Unit,
@@ -185,6 +189,23 @@ fun BrowserScreen(
     val selecting = state.selecting
 
     val selectedPhotos = { visiblePhotos.filter { it.path.value in selection } }
+
+    val context = LocalContext.current
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            onExport(selectedPhotos(), uri)
+            onClearSelection()
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
     Scaffold(
@@ -245,10 +266,7 @@ fun BrowserScreen(
                         onRateAll(selectedPhotos(), rating)
                         onClearSelection()
                     },
-                    onUnseen = {
-                        onMarkAllUnseen(selectedPhotos())
-                        onClearSelection()
-                    },
+                    onExport = { exportLauncher.launch(null) },
                 )
             }
         },
@@ -395,8 +413,6 @@ private fun FilterMenu(current: PhotoFilter, onSelect: (PhotoFilter) -> Unit) {
 
 private fun PhotoFilter.labelRes(): Int = when (this) {
     PhotoFilter.ALL -> R.string.filter_all
-    PhotoFilter.UNSEEN -> R.string.filter_unseen
-    PhotoFilter.SEEN -> R.string.filter_seen
     PhotoFilter.KEEPERS -> R.string.filter_keepers
     PhotoFilter.REJECTS -> R.string.filter_rejects
 }
@@ -720,7 +736,7 @@ private fun SelectionTopBar(
 @Composable
 private fun SelectionActions(
     onRate: (Rating) -> Unit,
-    onUnseen: () -> Unit,
+    onExport: () -> Unit,
 ) {
     Surface(tonalElevation = 3.dp) {
         Row(
@@ -744,10 +760,10 @@ private fun SelectionActions(
                 onClick = { onRate(Rating.REJECT) },
             )
             SelectionAction(
-                icon = Icons.Default.VisibilityOff,
-                label = stringResource(R.string.selection_unseen),
+                icon = Icons.Default.Download,
+                label = stringResource(R.string.selection_export),
                 tint = MaterialTheme.colorScheme.onSurface,
-                onClick = onUnseen,
+                onClick = onExport,
             )
         }
     }
@@ -918,7 +934,6 @@ private fun ContentGrid(
     val prefetchedThrough = remember(state.path.value) { intArrayOf(-1) }
     val selection = state.selection
     val selecting = state.selecting
-    val showUnseen = state.filter == PhotoFilter.ALL
     val wantsIndex = state.groupBy != GroupBy.NONE ||
         state.thumbnailShape == ThumbnailShape.MIXED
     val offline = state.offline
@@ -1042,10 +1057,6 @@ private fun ContentGrid(
         }
 
         if (photos.isNotEmpty()) {
-            val reviewed = state.photos.count { photo ->
-                (state.reviews[photo.path.value]?.status ?: ReviewStatus.NEW) != ReviewStatus.NEW
-            }
-
             if (offline != null && showOfflineBanner) {
                 item(key = "offline-banner", span = StaggeredGridItemSpan.FullLine) {
                     OfflineBanner(offline = offline, onCancel = onOfflineCancel)
@@ -1064,13 +1075,10 @@ private fun ContentGrid(
 
             item(key = "photos-header", span = StaggeredGridItemSpan.FullLine) {
                 Text(
-                    text = when {
-                        state.filter != PhotoFilter.ALL ->
-                            stringResource(R.string.filter_showing, photos.size, state.photos.size)
-                        reviewed == 0 ->
-                            pluralStringResource(R.plurals.browser_photos, photos.size, photos.size)
-                        else ->
-                            stringResource(R.string.browser_reviewed, reviewed, state.photos.size)
+                    text = if (state.filter != PhotoFilter.ALL) {
+                        stringResource(R.string.filter_showing, photos.size, state.photos.size)
+                    } else {
+                        pluralStringResource(R.plurals.browser_photos, photos.size, photos.size)
                     },
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1093,8 +1101,6 @@ private fun ContentGrid(
                             review = state.reviews[photo.path.value],
                             selected = photo.path.value in selection,
                             selecting = selecting,
-                            unseen = showUnseen &&
-                                (state.reviews[photo.path.value]?.status ?: ReviewStatus.NEW) == ReviewStatus.NEW,
                             shape = state.thumbnailShape,
                             aspect = aspectFor(
                                 state.thumbnailShape,
@@ -1119,8 +1125,6 @@ private fun ContentGrid(
                         review = state.reviews[photo.path.value],
                         selected = photo.path.value in selection,
                         selecting = selecting,
-                        unseen = showUnseen &&
-                            (state.reviews[photo.path.value]?.status ?: ReviewStatus.NEW) == ReviewStatus.NEW,
                         shape = state.thumbnailShape,
                         aspect = aspectFor(
                             state.thumbnailShape,
@@ -1346,7 +1350,6 @@ private fun PhotoCell(
     review: PhotoState?,
     selected: Boolean,
     selecting: Boolean,
-    unseen: Boolean,
     shape: ThumbnailShape,
     aspect: Float,
     onClick: () -> Unit,
@@ -1368,17 +1371,6 @@ private fun PhotoCell(
             .aspectRatio(aspect)
             .clip(cellShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .then(
-                if (unseen && !selected) {
-                    Modifier.border(
-                        2.dp,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
-                        cellShape,
-                    )
-                } else {
-                    Modifier
-                },
-            )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -1745,7 +1737,7 @@ private fun BrowserScreenPreview() {
             onViewerPageChange = { _, _ -> },
             onRate = { _, _ -> },
             onRateAll = { _, _ -> },
-            onMarkAllUnseen = {},
+            onExport = { _, _ -> },
             onShare = { null },
             onShared = {},
             onGroupChange = {},
