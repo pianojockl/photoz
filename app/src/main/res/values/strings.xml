@@ -164,6 +164,13 @@
     <string name="offline_failed">Download failed</string>
 
     <string name="folder_indexed">EXIF indexed</string>
+    <string name="folder_archived">Archived</string>
+    <string name="folder_actions_intro">Long-press actions for this folder.</string>
+    <string name="folder_actions_offline">Offline copy…</string>
+    <string name="archive_folder">Archive folder</string>
+    <string name="unarchive_folder">Unarchive folder</string>
+    <string name="hide_archived_folders">Hide archived folders</string>
+    <string name="show_archived_folders">Show archived folders</string>
     <string name="folder_offline_available">Available offline</string>
     <string name="folder_offline_downloading">Offline download %1$d / %2$d</string>
     <string name="folder_offline_previews">%1$d previews offline</string>

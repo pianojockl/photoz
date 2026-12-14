@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -42,6 +43,15 @@ class SettingsRepository(context: Context) {
 
     val thumbnailShape: Flow<ThumbnailShape> = store.data.map { prefs ->
         ThumbnailShape.fromStorage(prefs[KEY_THUMBNAIL_SHAPE])
+    }
+
+    /** Archived folders as "shareId|path" keys, across all shares. */
+    val archivedFolders: Flow<Set<String>> = store.data.map { prefs ->
+        prefs[KEY_ARCHIVED_FOLDERS] ?: emptySet()
+    }
+
+    val hideArchivedFolders: Flow<Boolean> = store.data.map { prefs ->
+        prefs[KEY_HIDE_ARCHIVED] ?: false
     }
 
     suspend fun profile(id: String): ShareProfile? =
@@ -87,6 +97,21 @@ class SettingsRepository(context: Context) {
     suspend fun setThumbnailShape(shape: ThumbnailShape) {
         store.edit { prefs ->
             prefs[KEY_THUMBNAIL_SHAPE] = shape.name
+        }
+    }
+
+    suspend fun setFolderArchived(shareId: String, path: String, archived: Boolean) {
+        val key = archiveKey(shareId, path)
+        store.edit { prefs ->
+            val current = prefs[KEY_ARCHIVED_FOLDERS]?.toMutableSet() ?: mutableSetOf()
+            if (archived) current.add(key) else current.remove(key)
+            prefs[KEY_ARCHIVED_FOLDERS] = current
+        }
+    }
+
+    suspend fun setHideArchivedFolders(hide: Boolean) {
+        store.edit { prefs ->
+            prefs[KEY_HIDE_ARCHIVED] = hide
         }
     }
 
@@ -178,12 +203,16 @@ class SettingsRepository(context: Context) {
     private companion object {
         const val LEGACY_ID = "legacy"
 
+        fun archiveKey(shareId: String, path: String): String = "$shareId|$path"
+
         val KEY_PROFILES = stringPreferencesKey("profiles")
         val KEY_SORT_ORDER = stringPreferencesKey("sortOrder")
         val KEY_GROUP_BY = stringPreferencesKey("groupBy")
         val KEY_PHOTO_FILTER = stringPreferencesKey("photoFilter")
         val KEY_GRID_COLUMNS = stringPreferencesKey("gridColumns")
         val KEY_THUMBNAIL_SHAPE = stringPreferencesKey("thumbnailShape")
+        val KEY_ARCHIVED_FOLDERS = stringSetPreferencesKey("archivedFolders")
+        val KEY_HIDE_ARCHIVED = booleanPreferencesKey("hideArchivedFolders")
 
         val KEY_LEGACY_HOST = stringPreferencesKey("host")
         val KEY_LEGACY_SHARE = stringPreferencesKey("share")

@@ -3,6 +3,7 @@
 package org.pianojockl.photoz.ui.browser
 
 import android.graphics.Bitmap
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -13,17 +14,23 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
@@ -85,6 +92,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.pluralStringResource
@@ -162,6 +170,8 @@ fun BrowserScreen(
     onOfflineStartFor: (String, OfflineMode) -> Unit,
     onOfflineCancelFor: (String) -> Unit,
     onOfflineRemoveFor: (String) -> Unit,
+    onArchiveChange: (SmbEntry, Boolean) -> Unit,
+    onToggleHideArchived: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val visiblePhotos = remember(state.photos, state.reviews, state.filter) {
@@ -170,6 +180,7 @@ fun BrowserScreen(
     var offlineDialog by remember { mutableStateOf(false) }
     var gridDialog by remember { mutableStateOf(false) }
     var offlineFolder by remember { mutableStateOf<SmbEntry?>(null) }
+    var folderActions by remember { mutableStateOf<SmbEntry?>(null) }
     val selection = state.selection
     val selecting = state.selecting
 
@@ -216,8 +227,10 @@ fun BrowserScreen(
                     SortMenu(current = state.sortOrder, onSelect = onSortChange)
                     MoreMenu(
                         isPinned = state.isPinned,
+                        hideArchived = state.hideArchived,
                         onRefresh = onRefresh,
                         onTogglePin = onTogglePin,
+                        onToggleHideArchived = onToggleHideArchived,
                         onGrid = { gridDialog = true },
                         onOffline = { offlineDialog = true },
                     )
@@ -300,6 +313,22 @@ fun BrowserScreen(
         )
     }
 
+    folderActions?.let { folder ->
+        FolderActionsDialog(
+            folder = folder,
+            archived = folder.path.value in state.archivedPaths,
+            onArchive = { archived ->
+                onArchiveChange(folder, archived)
+                folderActions = null
+            },
+            onOffline = {
+                offlineFolder = folder
+                folderActions = null
+            },
+            onDismiss = { folderActions = null },
+        )
+    }
+
     offlineFolder?.let { folder ->
         OfflineDialog(
             folderName = folder.name,
@@ -375,8 +404,10 @@ private fun PhotoFilter.labelRes(): Int = when (this) {
 @Composable
 private fun MoreMenu(
     isPinned: Boolean,
+    hideArchived: Boolean,
     onRefresh: () -> Unit,
     onTogglePin: () -> Unit,
+    onToggleHideArchived: () -> Unit,
     onGrid: () -> Unit,
     onOffline: () -> Unit,
 ) {
@@ -405,6 +436,24 @@ private fun MoreMenu(
                 onClick = {
                     expanded = false
                     onTogglePin()
+                },
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        stringResource(
+                            if (hideArchived) {
+                                R.string.show_archived_folders
+                            } else {
+                                R.string.hide_archived_folders
+                            },
+                        ),
+                    )
+                },
+                leadingIcon = { Icon(Icons.Default.VisibilityOff, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onToggleHideArchived()
                 },
             )
             DropdownMenuItem(
@@ -456,6 +505,54 @@ private fun OfflineBanner(offline: OfflineFolderEntity, onCancel: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun FolderActionsDialog(
+    folder: SmbEntry,
+    archived: Boolean,
+    onArchive: (Boolean) -> Unit,
+    onOffline: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(folder.name) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.folder_actions_intro),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(
+                    onClick = { onArchive(!archived) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(
+                            if (archived) R.string.unarchive_folder else R.string.archive_folder,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                TextButton(
+                    onClick = onOffline,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.folder_actions_offline),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_close))
+            }
+        },
+    )
 }
 
 @Composable
@@ -902,6 +999,7 @@ private fun ContentGrid(
         photos.withIndex().associate { it.value.path.value to it.index }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyVerticalStaggeredGrid(
         state = gridState,
         columns = when (state.columns) {
@@ -910,6 +1008,15 @@ private fun ContentGrid(
             GridColumns.THREE -> StaggeredGridCells.Fixed(3)
             GridColumns.FOUR -> StaggeredGridCells.Fixed(4)
         },
+        // Compose's staggered-grid prefetch window crashes with
+        // "Negative lanes are not supported" on tall, fast-scrolled lists
+        // (see logs: LazyStaggeredGridCacheWindowLogic). Our own thumbnail
+        // prefetch covers the same ground, so the window is disabled.
+        cacheWindow = LazyLayoutCacheWindow(
+            aheadFraction = 0f,
+            behindFraction = 0f,
+            isNonScrollCachingEnabled = false,
+        ),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 4.dp, end = 4.dp, bottom = 24.dp),
         verticalItemSpacing = 4.dp,
@@ -928,6 +1035,7 @@ private fun ContentGrid(
                 folder = folder,
                 offline = state.offlineFolders[folder.path.value],
                 indexed = folder.path.value in state.indexedFolders,
+                archived = folder.path.value in state.archivedPaths,
                 onClick = { openFolder(folder.path) },
                 onLongClick = { onFolderOffline(folder) },
             )
@@ -1035,6 +1143,56 @@ private fun ContentGrid(
             }
         }
     }
+
+        GalleryScrollbar(
+            state = gridState,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 2.dp),
+        )
+    }
+}
+
+/**
+ * Thin scrollbar that fades in while the gallery is scrolling. Lazy grids do
+ * not ship one, and the thumb position is derived from the visible items.
+ */
+@Composable
+private fun GalleryScrollbar(
+    state: LazyStaggeredGridState,
+    modifier: Modifier = Modifier,
+) {
+    val layout = state.layoutInfo
+    val scrolling = state.isScrollInProgress
+    val alpha by animateFloatAsState(
+        targetValue = if (scrolling) 0.9f else 0f,
+        label = "galleryScrollbar",
+    )
+    val total = layout.totalItemsCount
+    val visible = layout.visibleItemsInfo.size
+    if (total <= 0 || visible <= 0 || alpha <= 0.01f) return
+
+    val first = layout.visibleItemsInfo.minOfOrNull { it.index } ?: 0
+    val progress = (first.toFloat() / (total - visible).coerceAtLeast(1)).coerceIn(0f, 1f)
+    val thumbFraction = (visible.toFloat() / total).coerceIn(0.06f, 1f)
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxHeight()
+            .width(12.dp)
+            .graphicsLayer { this.alpha = alpha },
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        val thumbHeight = (maxHeight * thumbFraction).coerceAtLeast(28.dp)
+        Box(
+            modifier = Modifier
+                .offset(y = (maxHeight - thumbHeight) * progress)
+                .width(4.dp)
+                .height(thumbHeight)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)),
+        )
+    }
 }
 
 private fun aspectFor(
@@ -1102,6 +1260,7 @@ private fun FolderRow(
     folder: SmbEntry,
     offline: OfflineFolderEntity?,
     indexed: Boolean,
+    archived: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
@@ -1110,6 +1269,7 @@ private fun FolderRow(
         supportingContent = {
             val date = formatDate(folder.modifiedAt)
             val parts = buildList {
+                if (archived) add(stringResource(R.string.folder_archived))
                 add(
                     if (date.isEmpty()) {
                         stringResource(R.string.browser_folder)
@@ -1130,7 +1290,11 @@ private fun FolderRow(
             Icon(
                 imageVector = Icons.Default.Folder,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
+                tint = if (archived) {
+                    MaterialTheme.colorScheme.outline
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
             )
         },
         trailingContent = {
@@ -1144,7 +1308,16 @@ private fun FolderRow(
         },
         modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
-        Text(text = folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            text = folder.name,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            color = if (archived) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+        )
     }
 }
 
@@ -1591,6 +1764,8 @@ private fun BrowserScreenPreview() {
             onOfflineStartFor = { _, _ -> },
             onOfflineCancelFor = {},
             onOfflineRemoveFor = {},
+            onArchiveChange = { _, _ -> },
+            onToggleHideArchived = {},
         )
     }
 }

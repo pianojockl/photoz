@@ -79,6 +79,8 @@ data class BrowserState(
     val offline: OfflineFolderEntity? = null,
     val offlineFolders: Map<String, OfflineFolderEntity> = emptyMap(),
     val indexedFolders: Set<String> = emptySet(),
+    val archivedPaths: Set<String> = emptySet(),
+    val hideArchived: Boolean = false,
     val pinnedPaths: Set<String> = emptySet(),
     val selection: Set<String> = emptySet(),
     val sortOrder: SortOrder = SortOrder.NAME_ASC,
@@ -195,15 +197,34 @@ class BrowserViewModel(
         val filter: PhotoFilter,
         val columns: GridColumns,
         val thumbnailShape: ThumbnailShape,
+        val archived: Set<String>,
+        val hideArchived: Boolean,
     )
+
+    /** Archived folder paths for this share, decoded from "shareId|path". */
+    private val archivedPaths: Flow<Set<String>> = settings.archivedFolders.map { keys ->
+        keys.mapNotNullTo(HashSet()) { key ->
+            val separator = key.indexOf('|')
+            if (separator <= 0 || key.substring(0, separator) != shareId) return@mapNotNullTo null
+            key.substring(separator + 1)
+        }
+    }
 
     private val viewPrefs: Flow<ViewPrefs> = combine(
         settings.groupBy,
         settings.photoFilter,
         settings.gridColumns,
         settings.thumbnailShape,
-    ) { groupBy, filter, columns, shape ->
-        ViewPrefs(groupBy, filter, columns, shape)
+        combine(archivedPaths, settings.hideArchivedFolders) { archived, hide -> archived to hide },
+    ) { groupBy, filter, columns, shape, archive ->
+        ViewPrefs(
+            groupBy = groupBy,
+            filter = filter,
+            columns = columns,
+            thumbnailShape = shape,
+            archived = archive.first,
+            hideArchived = archive.second,
+        )
     }
 
     private val base: Flow<BrowserState> = combine(
@@ -219,6 +240,9 @@ class BrowserViewModel(
             filter = prefs.filter,
             columns = prefs.columns,
             thumbnailShape = prefs.thumbnailShape,
+            archivedPaths = prefs.archived,
+            hideArchived = prefs.hideArchived,
+            folders = orderFolders(browser.folders, prefs.archived, prefs.hideArchived),
         )
     }
 
@@ -531,6 +555,19 @@ class BrowserViewModel(
         }
     }
 
+    fun setArchived(entry: SmbEntry, archived: Boolean) {
+        viewModelScope.launch {
+            settings.setFolderArchived(shareId, entry.path.value, archived)
+        }
+    }
+
+    fun toggleHideArchived() {
+        val hide = !state.value.hideArchived
+        viewModelScope.launch {
+            settings.setHideArchivedFolders(hide)
+        }
+    }
+
     private suspend fun load(request: Request): BrowserState {
         val path = request.paths.last()
         val currentProfile = request.profile
@@ -625,4 +662,18 @@ class BrowserViewModel(
         const val PROGRESS_STEP = 4
         const val MAX_PINNED = 5
     }
+}
+
+/**
+ * Archived folders are pushed below the active ones (order inside each group is
+ * preserved so the chosen sort still applies) or removed entirely.
+ */
+private fun orderFolders(
+    folders: List<SmbEntry>,
+    archived: Set<String>,
+    hide: Boolean,
+): List<SmbEntry> {
+    if (archived.isEmpty()) return folders
+    val (active, archivedFolders) = folders.partition { it.path.value !in archived }
+    return if (hide) active else active + archivedFolders
 }

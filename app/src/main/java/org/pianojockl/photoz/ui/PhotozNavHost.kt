@@ -186,6 +186,8 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onOfflineStartFor = viewModel::startOfflineFor,
                 onOfflineCancelFor = viewModel::cancelOfflineFor,
                 onOfflineRemoveFor = viewModel::removeOfflineFor,
+                onArchiveChange = viewModel::setArchived,
+                onToggleHideArchived = viewModel::toggleHideArchived,
             )
         }
 
