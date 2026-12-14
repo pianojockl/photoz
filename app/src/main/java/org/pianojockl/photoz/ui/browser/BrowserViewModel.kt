@@ -86,12 +86,14 @@ data class BrowserState(
     val hideArchived: Boolean = false,
     val pinnedPaths: Set<String> = emptySet(),
     val selection: Set<String> = emptySet(),
+    val folderSelection: Set<String> = emptySet(),
     val sortOrder: SortOrder = SortOrder.NAME_ASC,
     val error: String? = null,
 ) {
     val canGoUp: Boolean get() = stack.size > 1
     val isPinned: Boolean get() = path.value in pinnedPaths
     val selecting: Boolean get() = selection.isNotEmpty()
+    val selectingFolders: Boolean get() = folderSelection.isNotEmpty()
 
     /** Photos remaining after applying the current review filter. */
     val visiblePhotos: List<SmbEntry>
@@ -144,9 +146,13 @@ class BrowserViewModel(
     private val _viewerPhotos = MutableStateFlow<List<SmbEntry>>(emptyList())
     val viewerPhotos: StateFlow<List<SmbEntry>> = _viewerPhotos.asStateFlow()
 
-    /** Paths currently selected in the grid (multi-select mode). */
+    /** Photo paths currently selected in the grid (multi-select mode). */
     private val _selection = MutableStateFlow<Set<String>>(emptySet())
     val selection: StateFlow<Set<String>> = _selection.asStateFlow()
+
+    /** Folder paths currently selected in the grid (multi-select mode). */
+    private val _folderSelection = MutableStateFlow<Set<String>>(emptySet())
+    val folderSelection: StateFlow<Set<String>> = _folderSelection.asStateFlow()
 
     private val _events = MutableSharedFlow<BrowserEvent>(extraBufferCapacity = 1)
     val events: SharedFlow<BrowserEvent> = _events
@@ -254,6 +260,7 @@ class BrowserViewModel(
         val indexedFolders: Set<String> = emptySet(),
         val pinned: Set<String> = emptySet(),
         val selection: Set<String> = emptySet(),
+        val folderSelection: Set<String> = emptySet(),
     )
 
     private val localState: Flow<LocalState> = combine(
@@ -261,14 +268,15 @@ class BrowserViewModel(
         offlineFolders,
         indexedFolders,
         pinnedPaths,
-        _selection,
-    ) { offline, folders, indexed, pinned, selection ->
+        combine(_selection, _folderSelection) { photos, folders -> photos to folders },
+    ) { offline, folders, indexed, pinned, selections ->
         LocalState(
             offline = offline,
             offlineFolders = folders,
             indexedFolders = indexed,
             pinned = pinned,
-            selection = selection,
+            selection = selections.first,
+            folderSelection = selections.second,
         )
     }
 
@@ -284,6 +292,7 @@ class BrowserViewModel(
             indexedFolders = local.indexedFolders,
             pinnedPaths = local.pinned,
             selection = local.selection,
+            folderSelection = local.folderSelection,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -319,6 +328,7 @@ class BrowserViewModel(
 
     fun setFilter(filter: PhotoFilter) {
         clearSelection()
+        clearFolderSelection()
         viewModelScope.launch {
             settings.setPhotoFilter(filter)
         }
@@ -342,6 +352,7 @@ class BrowserViewModel(
     }
 
     fun toggleSelection(entry: SmbEntry) {
+        _folderSelection.value = emptySet()
         val key = entry.path.value
         _selection.update { selected ->
             if (key in selected) selected - key else selected + key
@@ -353,6 +364,7 @@ class BrowserViewModel(
     }
 
     fun toggleSelectAll() {
+        _folderSelection.value = emptySet()
         val visible = state.value.visiblePhotos
         _selection.value = if (visible.isNotEmpty() &&
             visible.all { it.path.value in _selection.value }
@@ -360,6 +372,39 @@ class BrowserViewModel(
             emptySet()
         } else {
             visible.mapTo(HashSet()) { it.path.value }
+        }
+    }
+
+    fun toggleFolderSelection(entry: SmbEntry) {
+        _selection.value = emptySet()
+        val key = entry.path.value
+        _folderSelection.update { selected ->
+            if (key in selected) selected - key else selected + key
+        }
+    }
+
+    fun clearFolderSelection() {
+        _folderSelection.value = emptySet()
+    }
+
+    fun toggleSelectAllFolders() {
+        _selection.value = emptySet()
+        val folders = state.value.folders
+        _folderSelection.value = if (folders.isNotEmpty() &&
+            folders.all { it.path.value in _folderSelection.value }
+        ) {
+            emptySet()
+        } else {
+            folders.mapTo(HashSet()) { it.path.value }
+        }
+    }
+
+    /** Archives or unarchives several folders in one preferences write. */
+    fun archiveFolders(entries: List<SmbEntry>, archived: Boolean) {
+        if (entries.isEmpty()) return
+        clearFolderSelection()
+        viewModelScope.launch {
+            settings.setFoldersArchived(shareId, entries.map { it.path.value }, archived)
         }
     }
 
@@ -435,6 +480,7 @@ class BrowserViewModel(
 
     fun setGroupBy(groupBy: GroupBy) {
         clearSelection()
+        clearFolderSelection()
         viewModelScope.launch {
             settings.setGroupBy(groupBy)
         }
@@ -513,6 +559,7 @@ class BrowserViewModel(
     }
 
     fun openViewer(index: Int) {
+        clearFolderSelection()
         val visible = state.value.visiblePhotos
         if (visible.isEmpty()) return
         _viewerPhotos.value = visible
@@ -530,16 +577,19 @@ class BrowserViewModel(
     fun open(path: SmbPath) {
         if (path == stack.value.last()) return
         clearSelection()
+        clearFolderSelection()
         stack.update { it + path }
     }
 
     fun up() {
         clearSelection()
+        clearFolderSelection()
         stack.update { if (it.size > 1) it.dropLast(1) else it }
     }
 
     fun jumpTo(index: Int) {
         clearSelection()
+        clearFolderSelection()
         stack.update { it.take((index + 1).coerceIn(1, it.size)) }
     }
 
@@ -549,6 +599,7 @@ class BrowserViewModel(
 
     fun setSortOrder(order: SortOrder) {
         clearSelection()
+        clearFolderSelection()
         viewModelScope.launch {
             settings.setSortOrder(order)
         }

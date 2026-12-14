@@ -101,10 +101,21 @@ class SettingsRepository(context: Context) {
     }
 
     suspend fun setFolderArchived(shareId: String, path: String, archived: Boolean) {
-        val key = archiveKey(shareId, path)
+        setFoldersArchived(shareId, listOf(path), archived)
+    }
+
+    suspend fun setFoldersArchived(
+        shareId: String,
+        paths: Collection<String>,
+        archived: Boolean,
+    ) {
+        if (paths.isEmpty()) return
         store.edit { prefs ->
             val current = prefs[KEY_ARCHIVED_FOLDERS]?.toMutableSet() ?: mutableSetOf()
-            if (archived) current.add(key) else current.remove(key)
+            paths.forEach { path ->
+                val key = archiveKey(shareId, path)
+                if (archived) current.add(key) else current.remove(key)
+            }
             prefs[KEY_ARCHIVED_FOLDERS] = current
         }
     }

@@ -45,6 +45,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
@@ -61,6 +62,7 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
@@ -73,7 +75,9 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
@@ -174,7 +178,10 @@ fun BrowserScreen(
     onOfflineStartFor: (String, OfflineMode) -> Unit,
     onOfflineCancelFor: (String) -> Unit,
     onOfflineRemoveFor: (String) -> Unit,
-    onArchiveChange: (SmbEntry, Boolean) -> Unit,
+    onToggleFolderSelect: (SmbEntry) -> Unit,
+    onToggleSelectAllFolders: () -> Unit,
+    onClearFolderSelection: () -> Unit,
+    onArchiveFolders: (List<SmbEntry>, Boolean) -> Unit,
     onToggleHideArchived: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -184,11 +191,13 @@ fun BrowserScreen(
     var offlineDialog by remember { mutableStateOf(false) }
     var gridDialog by remember { mutableStateOf(false) }
     var offlineFolder by remember { mutableStateOf<SmbEntry?>(null) }
-    var folderActions by remember { mutableStateOf<SmbEntry?>(null) }
     val selection = state.selection
     val selecting = state.selecting
+    val folderSelection = state.folderSelection
+    val selectingFolders = state.selectingFolders
 
     val selectedPhotos = { visiblePhotos.filter { it.path.value in selection } }
+    val selectedFolders = { state.folders.filter { it.path.value in folderSelection } }
 
     val context = LocalContext.current
     val exportLauncher = rememberLauncherForActivityResult(
@@ -211,7 +220,15 @@ fun BrowserScreen(
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
-            if (selecting) {
+            if (selectingFolders) {
+                SelectionTopBar(
+                    count = folderSelection.size,
+                    allSelected = state.folders.isNotEmpty() &&
+                        state.folders.all { it.path.value in folderSelection },
+                    onClose = onClearFolderSelection,
+                    onToggleAll = onToggleSelectAllFolders,
+                )
+            } else if (selecting) {
                 SelectionTopBar(
                     count = selection.size,
                     allSelected = visiblePhotos.isNotEmpty() &&
@@ -260,7 +277,14 @@ fun BrowserScreen(
             }
         },
         bottomBar = {
-            if (selecting) {
+            if (selectingFolders) {
+                FolderSelectionActions(
+                    selectedCount = folderSelection.size,
+                    onArchive = { onArchiveFolders(selectedFolders(), true) },
+                    onUnarchive = { onArchiveFolders(selectedFolders(), false) },
+                    onOffline = { selectedFolders().singleOrNull()?.let { offlineFolder = it } },
+                )
+            } else if (selecting) {
                 SelectionActions(
                     onRate = { rating ->
                         onRateAll(selectedPhotos(), rating)
@@ -296,7 +320,7 @@ fun BrowserScreen(
                     onIndexFolder = onIndexFolder,
                     onCancelIndex = onCancelIndex,
                     onOfflineCancel = onOfflineCancel,
-                    onFolderOffline = { folderActions = it },
+                    onFolderSelect = onToggleFolderSelect,
                     loadThumbnail = loadThumbnail,
                 )
             }
@@ -328,22 +352,6 @@ fun BrowserScreen(
             onCancel = onOfflineCancel,
             onRemove = onOfflineRemove,
             onDismiss = { offlineDialog = false },
-        )
-    }
-
-    folderActions?.let { folder ->
-        FolderActionsDialog(
-            folder = folder,
-            archived = folder.path.value in state.archivedPaths,
-            onArchive = { archived ->
-                onArchiveChange(folder, archived)
-                folderActions = null
-            },
-            onOffline = {
-                offlineFolder = folder
-                folderActions = null
-            },
-            onDismiss = { folderActions = null },
         )
     }
 
@@ -521,54 +529,6 @@ private fun OfflineBanner(offline: OfflineFolderEntity, onCancel: () -> Unit) {
             }
         }
     }
-}
-
-@Composable
-private fun FolderActionsDialog(
-    folder: SmbEntry,
-    archived: Boolean,
-    onArchive: (Boolean) -> Unit,
-    onOffline: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(folder.name) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = stringResource(R.string.folder_actions_intro),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TextButton(
-                    onClick = { onArchive(!archived) },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = stringResource(
-                            if (archived) R.string.unarchive_folder else R.string.archive_folder,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                TextButton(
-                    onClick = onOffline,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = stringResource(R.string.folder_actions_offline),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_close))
-            }
-        },
-    )
 }
 
 @Composable
@@ -770,22 +730,71 @@ private fun SelectionActions(
 }
 
 @Composable
+private fun FolderSelectionActions(
+    selectedCount: Int,
+    onArchive: () -> Unit,
+    onUnarchive: () -> Unit,
+    onOffline: () -> Unit,
+) {
+    Surface(tonalElevation = 3.dp) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SelectionAction(
+                icon = Icons.Default.Archive,
+                label = stringResource(R.string.selection_archive),
+                tint = MaterialTheme.colorScheme.onSurface,
+                onClick = onArchive,
+            )
+            SelectionAction(
+                icon = Icons.Default.Unarchive,
+                label = stringResource(R.string.selection_unarchive),
+                tint = MaterialTheme.colorScheme.onSurface,
+                onClick = onUnarchive,
+            )
+            SelectionAction(
+                icon = Icons.Default.Download,
+                label = stringResource(R.string.selection_offline),
+                tint = MaterialTheme.colorScheme.onSurface,
+                onClick = onOffline,
+                enabled = selectedCount == 1,
+            )
+        }
+    }
+}
+
+@Composable
 private fun SelectionAction(
     icon: ImageVector,
     label: String,
     tint: Color,
     onClick: () -> Unit,
+    enabled: Boolean = true,
 ) {
+    val contentAlpha = if (enabled) 1f else 0.38f
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = tint)
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint.copy(alpha = contentAlpha),
+        )
         Spacer(Modifier.height(2.dp))
-        Text(text = label, style = MaterialTheme.typography.labelSmall)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = contentAlpha),
+        )
     }
 }
 
@@ -925,7 +934,7 @@ private fun ContentGrid(
     onIndexFolder: () -> Unit,
     onCancelIndex: () -> Unit,
     onOfflineCancel: () -> Unit,
-    onFolderOffline: (SmbEntry) -> Unit,
+    onFolderSelect: (SmbEntry) -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
 ) {
     val gridState = rememberLazyStaggeredGridState()
@@ -1013,6 +1022,12 @@ private fun ContentGrid(
     val indexByPath = remember(photos) {
         photos.withIndex().associate { it.value.path.value to it.index }
     }
+    val activeFolders = remember(state.folders, state.archivedPaths) {
+        state.folders.filter { it.path.value !in state.archivedPaths }
+    }
+    val archivedFolders = remember(state.folders, state.archivedPaths) {
+        state.folders.filter { it.path.value in state.archivedPaths }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
     LazyVerticalStaggeredGrid(
@@ -1042,7 +1057,7 @@ private fun ContentGrid(
         }
 
         items(
-            items = state.folders,
+            items = activeFolders,
             key = { "folder:${it.path.value}" },
             span = { StaggeredGridItemSpan.FullLine },
         ) { folder ->
@@ -1050,9 +1065,38 @@ private fun ContentGrid(
                 folder = folder,
                 offline = state.offlineFolders[folder.path.value],
                 indexed = folder.path.value in state.indexedFolders,
-                archived = folder.path.value in state.archivedPaths,
-                onClick = { openFolder(folder.path) },
-                onLongClick = { onFolderOffline(folder) },
+                archived = false,
+                selected = folder.path.value in state.folderSelection,
+                selectingFolders = state.selectingFolders,
+                onClick = {
+                    if (state.selectingFolders) onFolderSelect(folder) else openFolder(folder.path)
+                },
+                onLongClick = { onFolderSelect(folder) },
+            )
+        }
+
+        if (activeFolders.isNotEmpty() && archivedFolders.isNotEmpty()) {
+            item(key = "archive-divider", span = StaggeredGridItemSpan.FullLine) {
+                ArchiveDivider()
+            }
+        }
+
+        items(
+            items = archivedFolders,
+            key = { "folder:${it.path.value}" },
+            span = { StaggeredGridItemSpan.FullLine },
+        ) { folder ->
+            FolderRow(
+                folder = folder,
+                offline = state.offlineFolders[folder.path.value],
+                indexed = folder.path.value in state.indexedFolders,
+                archived = true,
+                selected = folder.path.value in state.folderSelection,
+                selectingFolders = state.selectingFolders,
+                onClick = {
+                    if (state.selectingFolders) onFolderSelect(folder) else openFolder(folder.path)
+                },
+                onLongClick = { onFolderSelect(folder) },
             )
         }
 
@@ -1265,11 +1309,20 @@ private fun FolderRow(
     offline: OfflineFolderEntity?,
     indexed: Boolean,
     archived: Boolean,
+    selected: Boolean,
+    selectingFolders: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
     val detail = offlineSummary(offline)
     ListItem(
+        colors = ListItemDefaults.colors(
+            containerColor = if (selected) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                Color.Transparent
+            },
+        ),
         supportingContent = {
             val date = formatDate(folder.modifiedAt)
             val parts = buildList {
@@ -1291,15 +1344,43 @@ private fun FolderRow(
             )
         },
         leadingContent = {
-            Icon(
-                imageVector = Icons.Default.Folder,
-                contentDescription = null,
-                tint = if (archived) {
-                    MaterialTheme.colorScheme.outline
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (selectingFolders) {
+                    Box(
+                        modifier = Modifier
+                            .size(22.dp)
+                            .background(
+                                if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                },
+                                CircleShape,
+                            )
+                            .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(10.dp))
+                }
+                Icon(
+                    imageVector = Icons.Default.Folder,
+                    contentDescription = null,
+                    tint = if (archived) {
+                        MaterialTheme.colorScheme.outline
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
+                )
+            }
         },
         trailingContent = {
             if (offline?.state == OfflineState.DONE) {
@@ -1323,6 +1404,14 @@ private fun FolderRow(
             },
         )
     }
+}
+
+@Composable
+private fun ArchiveDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        color = MaterialTheme.colorScheme.outlineVariant,
+    )
 }
 
 /** One-line offline status shown under a folder name. */
@@ -1756,7 +1845,10 @@ private fun BrowserScreenPreview() {
             onOfflineStartFor = { _, _ -> },
             onOfflineCancelFor = {},
             onOfflineRemoveFor = {},
-            onArchiveChange = { _, _ -> },
+            onToggleFolderSelect = {},
+            onToggleSelectAllFolders = {},
+            onClearFolderSelection = {},
+            onArchiveFolders = { _, _ -> },
             onToggleHideArchived = {},
         )
     }

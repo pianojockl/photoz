@@ -32,7 +32,7 @@ Photoz is built around a thumbnail cache:
 - [x] Group a folder by ISO, aperture, shutter, focal length, lens or date
 - [x] Pinned workspaces and offline folders (previews or originals)
 - [x] Long-press a folder to choose previews, originals or remove its offline copy
-- [x] Archive folders (sorted to the bottom, optionally hidden) and a scrollbar in the gallery
+- [x] Archive folders (multi-select or single, sorted below a divider, optionally hidden) and a gallery scrollbar
 - [x] Storage overview: cache sizes and per-part deletion (thumbnails, full-size, shares, EXIF index)
 - [x] Filters: all photos, keepers, rejects
 - [ ] Automatic "done" detection from the Snapseed output folder

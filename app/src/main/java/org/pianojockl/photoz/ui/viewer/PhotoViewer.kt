@@ -388,6 +388,8 @@ private fun ZoomableImage(
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     animation?.cancel()
+                    var panning = false
+                    var travelled = Offset.Zero
                     var event: PointerEvent
                     do {
                         event = awaitPointerEvent()
@@ -395,20 +397,31 @@ private fun ZoomableImage(
                         val multiTouch = event.changes.size >= 2
                         val zoom = if (multiTouch) event.calculateZoom() else 1f
                         val pan = event.calculatePan()
-                        if (multiTouch || oldScale > 1f) {
+                        if (multiTouch) {
+                            panning = true
                             val newScale = (oldScale * zoom).coerceIn(1f, MAX_SCALE)
                             val ratio = newScale / oldScale
-                            val anchored = if (multiTouch) {
-                                val centroid = event.calculateCentroid(useCurrent = false)
-                                val center = Offset(size.width / 2f, size.height / 2f)
-                                offset * ratio + (centroid - center) * (1f - ratio)
-                            } else {
-                                offset
-                            }
+                            val centroid = event.calculateCentroid(useCurrent = false)
+                            val center = Offset(size.width / 2f, size.height / 2f)
+                            val anchored = offset * ratio + (centroid - center) * (1f - ratio)
                             val moved = if (newScale <= 1f) Offset.Zero else anchored + pan
                             scale = newScale
                             offset = clampOffset(moved, newScale, size)
                             event.changes.forEach { it.consume() }
+                        } else if (oldScale > 1f) {
+                            // Do not consume taps: double-tap has to see them to
+                            // reset the zoom. Only treat it as a drag after the
+                            // finger has moved beyond touch slop.
+                            if (!panning) {
+                                travelled += pan
+                                if (travelled.getDistance() > viewConfiguration.touchSlop) {
+                                    panning = true
+                                }
+                            }
+                            if (panning) {
+                                offset = clampOffset(offset + pan, oldScale, size)
+                                event.changes.forEach { it.consume() }
+                            }
                         }
                     } while (event.changes.any { it.pressed })
                 }

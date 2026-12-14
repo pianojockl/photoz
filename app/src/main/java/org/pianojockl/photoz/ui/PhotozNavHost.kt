@@ -157,10 +157,14 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             }
 
             BackHandler(
-                enabled = viewerIndex != null || state.selecting || state.canGoUp,
+                enabled = viewerIndex != null ||
+                    state.selecting ||
+                    state.selectingFolders ||
+                    state.canGoUp,
             ) {
                 when {
                     viewerIndex != null -> viewModel.closeViewer()
+                    state.selectingFolders -> viewModel.clearFolderSelection()
                     state.selecting -> viewModel.clearSelection()
                     else -> viewModel.up()
                 }
@@ -203,7 +207,10 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onOfflineStartFor = viewModel::startOfflineFor,
                 onOfflineCancelFor = viewModel::cancelOfflineFor,
                 onOfflineRemoveFor = viewModel::removeOfflineFor,
-                onArchiveChange = viewModel::setArchived,
+                onToggleFolderSelect = viewModel::toggleFolderSelection,
+                onToggleSelectAllFolders = viewModel::toggleSelectAllFolders,
+                onClearFolderSelection = viewModel::clearFolderSelection,
+                onArchiveFolders = viewModel::archiveFolders,
                 onToggleHideArchived = viewModel::toggleHideArchived,
             )
         }
