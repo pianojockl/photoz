@@ -17,8 +17,8 @@ android {
         applicationId = "org.pianojockl.photoz"
         minSdk = 33
         targetSdk = 37
-        versionCode = 14
-        versionName = "0.11.0"
+        versionCode = 15
+        versionName = "0.11.1"
     }
 
     buildTypes {

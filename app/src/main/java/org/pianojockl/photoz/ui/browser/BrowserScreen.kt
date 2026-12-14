@@ -278,7 +278,7 @@ fun BrowserScreen(
                     onIndexFolder = onIndexFolder,
                     onCancelIndex = onCancelIndex,
                     onOfflineCancel = onOfflineCancel,
-                    onFolderOffline = { offlineFolder = it },
+                    onFolderOffline = { folderActions = it },
                     loadThumbnail = loadThumbnail,
                 )
             }
