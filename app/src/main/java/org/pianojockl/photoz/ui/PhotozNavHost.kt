@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -126,6 +127,7 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val viewerIndex by viewModel.viewerIndex.collectAsStateWithLifecycle()
             val viewerPhotos by viewModel.viewerPhotos.collectAsStateWithLifecycle()
             val context = LocalContext.current
+            val resources = LocalResources.current
 
             LaunchedEffect(viewModel) {
                 viewModel.events.collect { event ->
@@ -139,14 +141,14 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                         is BrowserEvent.Exported -> {
                             val message = when {
                                 event.failed == 0 && event.exported > 0 ->
-                                    context.getString(R.string.export_done, event.exported)
+                                    resources.getString(R.string.export_done, event.exported)
                                 event.exported > 0 ->
-                                    context.getString(
+                                    resources.getString(
                                         R.string.export_partial,
                                         event.exported,
                                         event.failed,
                                     )
-                                else -> context.getString(R.string.export_failed)
+                                else -> resources.getString(R.string.export_failed)
                             }
                             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                         }
