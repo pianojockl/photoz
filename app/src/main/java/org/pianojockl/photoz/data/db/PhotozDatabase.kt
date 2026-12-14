@@ -12,7 +12,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WorkspaceEntity::class,
         OfflineFolderEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class PhotozDatabase : RoomDatabase() {
@@ -70,6 +70,18 @@ abstract class PhotozDatabase : RoomDatabase() {
                         "`updatedAt` INTEGER NOT NULL, " +
                         "PRIMARY KEY(`shareId`, `path`))",
                 )
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `photo_exif` ADD COLUMN `width` INTEGER")
+                database.execSQL("ALTER TABLE `photo_exif` ADD COLUMN `height` INTEGER")
+                database.execSQL("ALTER TABLE `photo_exif` ADD COLUMN `orientation` INTEGER")
+                // Existing rows have no dimensions, which mixed layout needs.
+                // Drop the derived index; it is rebuilt on demand from ranged
+                // EXIF header reads and no user data lives here.
+                database.execSQL("DELETE FROM `photo_exif`")
             }
         }
     }

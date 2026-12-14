@@ -45,5 +45,8 @@ fun SmbEntry.toExifEntity(shareId: String, exif: PhotoExif?): PhotoExifEntity = 
     camera = exif?.model ?: exif?.make,
     afType = exif?.afType,
     gps = exif?.hasGps == true,
+    width = exif?.width,
+    height = exif?.height,
+    orientation = exif?.orientation,
     indexedAt = System.currentTimeMillis(),
 )

@@ -106,8 +106,14 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 }
             }
 
-            BackHandler(enabled = viewerIndex != null || state.canGoUp) {
-                if (viewerIndex != null) viewModel.closeViewer() else viewModel.up()
+            BackHandler(
+                enabled = viewerIndex != null || state.selecting || state.canGoUp,
+            ) {
+                when {
+                    viewerIndex != null -> viewModel.closeViewer()
+                    state.selecting -> viewModel.clearSelection()
+                    else -> viewModel.up()
+                }
             }
 
             BrowserScreen(
@@ -137,6 +143,9 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onFilterChange = viewModel::setFilter,
                 onColumnsChange = viewModel::setColumns,
                 onThumbnailShapeChange = viewModel::setThumbnailShape,
+                onToggleSelect = viewModel::toggleSelection,
+                onToggleSelectAll = viewModel::toggleSelectAll,
+                onClearSelection = viewModel::clearSelection,
                 onTogglePin = viewModel::togglePin,
                 onOfflineStart = viewModel::startOffline,
                 onOfflineCancel = viewModel::cancelOffline,

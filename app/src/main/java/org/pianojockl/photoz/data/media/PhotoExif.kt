@@ -24,6 +24,8 @@ data class PhotoExif(
     val focalLengthMm: Double? = null,
     val width: Int? = null,
     val height: Int? = null,
+    /** EXIF orientation, 1–8. 5–8 are quarter turns (portrait). */
+    val orientation: Int? = null,
     val gps: Gps? = null,
 ) {
     data class Gps(

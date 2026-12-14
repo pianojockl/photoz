@@ -79,7 +79,8 @@
     <string name="thumb_square">Square (cropped)</string>
     <string name="thumb_photo">3:2 landscape (cropped)</string>
     <string name="thumb_fit">Whole photo (square)</string>
-    <string name="thumb_shape_note">Portrait photos are centre-cropped in the cropped modes. “Whole photo” always shows the entire frame.</string>
+    <string name="thumb_mixed">Mixed orientation (masonry)</string>
+    <string name="thumb_shape_note">Mixed orientation keeps each photo’s natural 3:2 or 2:3 shape; the folder is indexed first so tiles don’t jump. Cropped modes centre-crop portraits. “Whole photo” always shows the entire frame.</string>
     <string name="share_chooser_title">Share photo</string>
     <string name="share_failed">Could not prepare the photo for sharing</string>
 

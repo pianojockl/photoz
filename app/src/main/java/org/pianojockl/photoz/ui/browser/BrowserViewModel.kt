@@ -78,11 +78,13 @@ data class BrowserState(
     val index: IndexState = IndexState(),
     val offline: OfflineFolderEntity? = null,
     val pinnedPaths: Set<String> = emptySet(),
+    val selection: Set<String> = emptySet(),
     val sortOrder: SortOrder = SortOrder.NAME_ASC,
     val error: String? = null,
 ) {
     val canGoUp: Boolean get() = stack.size > 1
     val isPinned: Boolean get() = path.value in pinnedPaths
+    val selecting: Boolean get() = selection.isNotEmpty()
 
     /** Photos remaining after applying the current review filter. */
     val visiblePhotos: List<SmbEntry>
@@ -135,6 +137,10 @@ class BrowserViewModel(
      */
     private val _viewerPhotos = MutableStateFlow<List<SmbEntry>>(emptyList())
     val viewerPhotos: StateFlow<List<SmbEntry>> = _viewerPhotos.asStateFlow()
+
+    /** Paths currently selected in the grid (multi-select mode). */
+    private val _selection = MutableStateFlow<Set<String>>(emptySet())
+    val selection: StateFlow<Set<String>> = _selection.asStateFlow()
 
     private val _events = MutableSharedFlow<BrowserEvent>(extraBufferCapacity = 1)
     val events: SharedFlow<BrowserEvent> = _events
@@ -209,11 +215,13 @@ class BrowserViewModel(
         indexState,
         offlineState,
         pinnedPaths,
-    ) { browser, index, offline, pinned ->
+        _selection,
+    ) { browser, index, offline, pinned, selection ->
         browser.copy(
             index = index,
             offline = offline,
             pinnedPaths = pinned,
+            selection = selection,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -248,6 +256,7 @@ class BrowserViewModel(
     }
 
     fun setFilter(filter: PhotoFilter) {
+        clearSelection()
         viewModelScope.launch {
             settings.setPhotoFilter(filter)
         }
@@ -262,6 +271,33 @@ class BrowserViewModel(
     fun setThumbnailShape(shape: ThumbnailShape) {
         viewModelScope.launch {
             settings.setThumbnailShape(shape)
+        }
+        if (shape != ThumbnailShape.MIXED) return
+        val browser = state.value
+        if (browser.index.folder != browser.path.value || !browser.index.complete) {
+            if (!browser.index.running) indexFolder()
+        }
+    }
+
+    fun toggleSelection(entry: SmbEntry) {
+        val key = entry.path.value
+        _selection.update { selected ->
+            if (key in selected) selected - key else selected + key
+        }
+    }
+
+    fun clearSelection() {
+        _selection.value = emptySet()
+    }
+
+    fun toggleSelectAll() {
+        val visible = state.value.visiblePhotos
+        _selection.value = if (visible.isNotEmpty() &&
+            visible.all { it.path.value in _selection.value }
+        ) {
+            emptySet()
+        } else {
+            visible.mapTo(HashSet()) { it.path.value }
         }
     }
 
@@ -326,6 +362,7 @@ class BrowserViewModel(
     }
 
     fun setGroupBy(groupBy: GroupBy) {
+        clearSelection()
         viewModelScope.launch {
             settings.setGroupBy(groupBy)
         }
@@ -357,7 +394,9 @@ class BrowserViewModel(
                     val cached = existing[entry.path.value]
                     if (cached != null &&
                         cached.sizeBytes == entry.sizeBytes &&
-                        cached.modifiedAt == entry.modifiedAt
+                        cached.modifiedAt == entry.modifiedAt &&
+                        cached.width != null &&
+                        cached.height != null
                     ) {
                         done++
                         if (done % PROGRESS_STEP == 0) {
@@ -421,14 +460,17 @@ class BrowserViewModel(
 
     fun open(path: SmbPath) {
         if (path == stack.value.last()) return
+        clearSelection()
         stack.update { it + path }
     }
 
     fun up() {
+        clearSelection()
         stack.update { if (it.size > 1) it.dropLast(1) else it }
     }
 
     fun jumpTo(index: Int) {
+        clearSelection()
         stack.update { it.take((index + 1).coerceIn(1, it.size)) }
     }
 
@@ -437,6 +479,7 @@ class BrowserViewModel(
     }
 
     fun setSortOrder(order: SortOrder) {
+        clearSelection()
         viewModelScope.launch {
             settings.setSortOrder(order)
         }

@@ -24,12 +24,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
+import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
+import androidx.compose.foundation.lazy.staggeredgrid.items
+import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
+import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -152,6 +152,9 @@ fun BrowserScreen(
     onFilterChange: (PhotoFilter) -> Unit,
     onColumnsChange: (GridColumns) -> Unit,
     onThumbnailShapeChange: (ThumbnailShape) -> Unit,
+    onToggleSelect: (SmbEntry) -> Unit,
+    onToggleSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
     onTogglePin: () -> Unit,
     onOfflineStart: (OfflineMode) -> Unit,
     onOfflineCancel: () -> Unit,
@@ -163,18 +166,10 @@ fun BrowserScreen(
     }
     var offlineDialog by remember { mutableStateOf(false) }
     var gridDialog by remember { mutableStateOf(false) }
-    var selection by remember { mutableStateOf<Set<String>>(emptySet()) }
-    val selecting = selection.isNotEmpty()
-
-    LaunchedEffect(state.path.value, state.filter) {
-        selection = emptySet()
-    }
+    val selection = state.selection
+    val selecting = state.selecting
 
     val selectedPhotos = { visiblePhotos.filter { it.path.value in selection } }
-    val toggleSelection: (SmbEntry) -> Unit = { entry ->
-        val key = entry.path.value
-        selection = if (key in selection) selection - key else selection + key
-    }
 
     Box(modifier = modifier.fillMaxSize()) {
     Scaffold(
@@ -185,16 +180,8 @@ fun BrowserScreen(
                     count = selection.size,
                     allSelected = visiblePhotos.isNotEmpty() &&
                         visiblePhotos.all { it.path.value in selection },
-                    onClose = { selection = emptySet() },
-                    onToggleAll = {
-                        selection = if (visiblePhotos.isNotEmpty() &&
-                            visiblePhotos.all { it.path.value in selection }
-                        ) {
-                            emptySet()
-                        } else {
-                            visiblePhotos.mapTo(HashSet()) { it.path.value }
-                        }
-                    },
+                    onClose = onClearSelection,
+                    onToggleAll = onToggleSelectAll,
                 )
             } else {
             TopAppBar(
@@ -239,11 +226,11 @@ fun BrowserScreen(
                 SelectionActions(
                     onRate = { rating ->
                         onRateAll(selectedPhotos(), rating)
-                        selection = emptySet()
+                        onClearSelection()
                     },
                     onUnseen = {
                         onMarkAllUnseen(selectedPhotos())
-                        selection = emptySet()
+                        onClearSelection()
                     },
                 )
             }
@@ -267,8 +254,7 @@ fun BrowserScreen(
                 else -> ContentGrid(
                     state = state,
                     photos = visiblePhotos,
-                    selection = selection,
-                    onToggleSelect = toggleSelection,
+                    onToggleSelect = onToggleSelect,
                     onOpen = onOpen,
                     onJump = onJump,
                     onOpenViewer = onOpenViewer,
@@ -726,6 +712,7 @@ private fun ThumbnailShape.labelRes(): Int = when (this) {
     ThumbnailShape.SQUARE -> R.string.thumb_square
     ThumbnailShape.PHOTO -> R.string.thumb_photo
     ThumbnailShape.FIT -> R.string.thumb_fit
+    ThumbnailShape.MIXED -> R.string.thumb_mixed
 }
 
 @Composable
@@ -773,7 +760,6 @@ private fun SortOrder.labelRes(): Int = when (this) {
 private fun ContentGrid(
     state: BrowserState,
     photos: List<SmbEntry>,
-    selection: Set<String>,
     onToggleSelect: (SmbEntry) -> Unit,
     onOpen: (SmbPath) -> Unit,
     onJump: (Int) -> Unit,
@@ -783,17 +769,33 @@ private fun ContentGrid(
     onOfflineCancel: () -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
 ) {
-    val gridState = rememberLazyGridState()
+    val gridState = rememberLazyStaggeredGridState()
     val savedPositions = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
     var currentPath by remember { mutableStateOf(state.path.value) }
     val prefetchedThrough = remember(state.path.value) { intArrayOf(-1) }
-    val selecting = selection.isNotEmpty()
+    val selection = state.selection
+    val selecting = state.selecting
     val showUnseen = state.filter == PhotoFilter.ALL
+    val wantsIndex = state.groupBy != GroupBy.NONE ||
+        state.thumbnailShape == ThumbnailShape.MIXED
     val offline = state.offline
     val showOfflineBanner = offline != null &&
         (offline.state == OfflineState.QUEUED || offline.state == OfflineState.RUNNING)
     val showIndexBanner = state.index.folder == state.path.value &&
-        (state.index.running || (state.groupBy != GroupBy.NONE && !state.index.complete))
+        (state.index.running || (wantsIndex && !state.index.complete))
+
+    // Mixed layout needs dimensions/orientation before tiles are laid out, so
+    // build the EXIF index automatically the first time a folder is shown.
+    LaunchedEffect(state.path.value, state.thumbnailShape) {
+        val needsIndex = state.index.folder != state.path.value || !state.index.complete
+        if (state.thumbnailShape == ThumbnailShape.MIXED &&
+            photos.isNotEmpty() &&
+            needsIndex &&
+            !state.index.running
+        ) {
+            onIndexFolder()
+        }
+    }
 
     // Prefetch thumbnails for the rows just below the viewport.
     LaunchedEffect(state.path.value, photos) {
@@ -841,9 +843,11 @@ private fun ContentGrid(
         onJump(index)
     }
 
-    val grouped = state.groupBy != GroupBy.NONE &&
-        state.index.complete &&
-        state.index.folder == state.path.value
+    val indexed = state.index.complete && state.index.folder == state.path.value
+    // Mixed tiles only take their real shape once the index is complete, so
+    // the grid reflows exactly once instead of on every indexed photo.
+    val mixedReady = state.thumbnailShape == ThumbnailShape.MIXED && indexed
+    val grouped = state.groupBy != GroupBy.NONE && indexed
     val unknownLabel = stringResource(R.string.group_unknown)
     val groups = remember(photos, state.exif, state.groupBy, unknownLabel) {
         groupPhotos(photos, state.exif, state.groupBy, unknownLabel)
@@ -852,27 +856,27 @@ private fun ContentGrid(
         photos.withIndex().associate { it.value.path.value to it.index }
     }
 
-    LazyVerticalGrid(
+    LazyVerticalStaggeredGrid(
         state = gridState,
         columns = when (state.columns) {
-            GridColumns.AUTO -> GridCells.Adaptive(minSize = 104.dp)
-            GridColumns.TWO -> GridCells.Fixed(2)
-            GridColumns.THREE -> GridCells.Fixed(3)
-            GridColumns.FOUR -> GridCells.Fixed(4)
+            GridColumns.AUTO -> StaggeredGridCells.Adaptive(minSize = 104.dp)
+            GridColumns.TWO -> StaggeredGridCells.Fixed(2)
+            GridColumns.THREE -> StaggeredGridCells.Fixed(3)
+            GridColumns.FOUR -> StaggeredGridCells.Fixed(4)
         },
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 4.dp, end = 4.dp, bottom = 24.dp),
+        verticalItemSpacing = 4.dp,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        item(key = "breadcrumbs", span = { GridItemSpan(maxLineSpan) }) {
+        item(key = "breadcrumbs", span = StaggeredGridItemSpan.FullLine) {
             Breadcrumbs(state = state, onJump = jumpTo)
         }
 
         items(
             items = state.folders,
             key = { "folder:${it.path.value}" },
-            span = { GridItemSpan(maxLineSpan) },
+            span = { StaggeredGridItemSpan.FullLine },
         ) { folder ->
             FolderRow(folder = folder, onClick = { openFolder(folder.path) })
         }
@@ -883,13 +887,13 @@ private fun ContentGrid(
             }
 
             if (offline != null && showOfflineBanner) {
-                item(key = "offline-banner", span = { GridItemSpan(maxLineSpan) }) {
+                item(key = "offline-banner", span = StaggeredGridItemSpan.FullLine) {
                     OfflineBanner(offline = offline, onCancel = onOfflineCancel)
                 }
             }
 
             if (showIndexBanner) {
-                item(key = "index-banner", span = { GridItemSpan(maxLineSpan) }) {
+                item(key = "index-banner", span = StaggeredGridItemSpan.FullLine) {
                     IndexBanner(
                         index = state.index,
                         onStart = onIndexFolder,
@@ -898,7 +902,7 @@ private fun ContentGrid(
                 }
             }
 
-            item(key = "photos-header", span = { GridItemSpan(maxLineSpan) }) {
+            item(key = "photos-header", span = StaggeredGridItemSpan.FullLine) {
                 Text(
                     text = when {
                         state.filter != PhotoFilter.ALL ->
@@ -916,7 +920,7 @@ private fun ContentGrid(
 
             if (grouped) {
                 groups.forEach { group ->
-                    item(key = "group:${group.label}", span = { GridItemSpan(maxLineSpan) }) {
+                    item(key = "group:${group.label}", span = StaggeredGridItemSpan.FullLine) {
                         GroupHeader(group)
                     }
                     itemsIndexed(
@@ -932,6 +936,11 @@ private fun ContentGrid(
                             unseen = showUnseen &&
                                 (state.reviews[photo.path.value]?.status ?: ReviewStatus.NEW) == ReviewStatus.NEW,
                             shape = state.thumbnailShape,
+                            aspect = aspectFor(
+                                state.thumbnailShape,
+                                state.exif[photo.path.value],
+                                mixedReady,
+                            ),
                             onClick = {
                                 if (selecting) onToggleSelect(photo) else onOpenViewer(index)
                             },
@@ -953,6 +962,11 @@ private fun ContentGrid(
                         unseen = showUnseen &&
                             (state.reviews[photo.path.value]?.status ?: ReviewStatus.NEW) == ReviewStatus.NEW,
                         shape = state.thumbnailShape,
+                        aspect = aspectFor(
+                            state.thumbnailShape,
+                            state.exif[photo.path.value],
+                            mixedReady,
+                        ),
                         onClick = {
                             if (selecting) onToggleSelect(photo) else onOpenViewer(index)
                         },
@@ -964,11 +978,31 @@ private fun ContentGrid(
         }
 
         if (state.folders.isEmpty() && photos.isEmpty()) {
-            item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
+            item(key = "empty", span = StaggeredGridItemSpan.FullLine) {
                 EmptyFolder()
             }
         }
     }
+}
+
+private fun aspectFor(
+    shape: ThumbnailShape,
+    exif: PhotoExifEntity?,
+    mixedReady: Boolean,
+): Float = when (shape) {
+    ThumbnailShape.SQUARE, ThumbnailShape.FIT -> 1f
+    ThumbnailShape.PHOTO -> 3f / 2f
+    ThumbnailShape.MIXED -> if (mixedReady) exif.displayAspect() else 3f / 2f
+}
+
+/** Displayed width/height ratio, taking the EXIF quarter-turn into account. */
+private fun PhotoExifEntity?.displayAspect(): Float {
+    val width = this?.width
+    val height = this?.height
+    if (width == null || height == null || width <= 0 || height <= 0) return 3f / 2f
+    val quarterTurn = (orientation ?: 1) in 5..8
+    val ratio = if (quarterTurn) height.toFloat() / width else width.toFloat() / height
+    return ratio.coerceIn(0.5f, 2.2f)
 }
 
 @Composable
@@ -1045,6 +1079,7 @@ private fun PhotoCell(
     selecting: Boolean,
     unseen: Boolean,
     shape: ThumbnailShape,
+    aspect: Float,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
@@ -1061,7 +1096,7 @@ private fun PhotoCell(
     val cellShape = RoundedCornerShape(6.dp)
     Box(
         modifier = Modifier
-            .aspectRatio(if (shape == ThumbnailShape.PHOTO) 3f / 2f else 1f)
+            .aspectRatio(aspect)
             .clip(cellShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
             .then(
@@ -1450,6 +1485,9 @@ private fun BrowserScreenPreview() {
             onFilterChange = {},
             onColumnsChange = {},
             onThumbnailShapeChange = {},
+            onToggleSelect = {},
+            onToggleSelectAll = {},
+            onClearSelection = {},
             onTogglePin = {},
             onOfflineStart = {},
             onOfflineCancel = {},

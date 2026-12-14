@@ -43,7 +43,11 @@ class AppContainer(context: Context) {
     val shares = ShareRepository(appContext, smbClients, offlineFiles)
 
     private val database = Room.databaseBuilder(appContext, PhotozDatabase::class.java, "photoz.db")
-        .addMigrations(PhotozDatabase.MIGRATION_1_2, PhotozDatabase.MIGRATION_2_3)
+        .addMigrations(
+            PhotozDatabase.MIGRATION_1_2,
+            PhotozDatabase.MIGRATION_2_3,
+            PhotozDatabase.MIGRATION_3_4,
+        )
         .build()
 
     val photos = PhotoStore(database.photoDao())

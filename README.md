@@ -22,7 +22,7 @@ Photoz is built around a thumbnail cache:
 - [x] Multiple SMB shares, each with its own credentials
 - [x] Recursive folder browser with sorting
 - [x] Thumbnail grid using embedded-preview ranged reads
-- [x] Grid layout: 2–4 columns, square / 3:2 / whole-photo tiles
+- [x] Grid layout: 2–4 columns, square / 3:2 / whole-photo / mixed-orientation tiles
 - [x] Full-screen viewer
 - [x] Share originals to Snapseed without re-encoding (metadata preserved)
 - [x] Review status: new / viewed / shared / done

@@ -22,7 +22,10 @@ enum class ThumbnailShape {
     PHOTO,
 
     /** 3:2 cell with the whole photo fitted inside (letterboxed). */
-    FIT;
+    FIT,
+
+    /** Each photo keeps its own 3:2 or 2:3 shape (masonry). */
+    MIXED;
 
     companion object {
         fun fromStorage(value: String?): ThumbnailShape =

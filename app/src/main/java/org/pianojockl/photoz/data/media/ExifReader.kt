@@ -56,6 +56,7 @@ object ExifReader {
                 ?: ifd0.intOrNull(ExifDirectoryBase.TAG_IMAGE_WIDTH),
             height = sub.intOrNull(ExifDirectoryBase.TAG_EXIF_IMAGE_HEIGHT)
                 ?: ifd0.intOrNull(ExifDirectoryBase.TAG_IMAGE_HEIGHT),
+            orientation = ifd0.intOrNull(ExifDirectoryBase.TAG_ORIENTATION),
             gps = location?.let {
                 PhotoExif.Gps(
                     latitude = it.latitude,

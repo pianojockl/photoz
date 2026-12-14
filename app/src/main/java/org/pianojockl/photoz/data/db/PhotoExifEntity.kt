@@ -23,5 +23,8 @@ data class PhotoExifEntity(
     val camera: String? = null,
     val afType: String? = null,
     val gps: Boolean = false,
+    val width: Int? = null,
+    val height: Int? = null,
+    val orientation: Int? = null,
     val indexedAt: Long = 0L,
 )
