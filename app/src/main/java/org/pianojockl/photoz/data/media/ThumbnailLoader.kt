@@ -36,9 +36,7 @@ class ThumbnailLoader(
 ) {
 
     private val baseDir = File(context.filesDir, "thumbnails/$shareId")
-    private val memory = object : LruCache<String, Bitmap>(MEMORY_BYTES) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
-    }
+    private val memory = memoryCache
     private val permits = Semaphore(MAX_PARALLEL_LOADS)
     private val locks = ConcurrentHashMap<String, Mutex>()
 
@@ -116,12 +114,22 @@ class ThumbnailLoader(
     private fun cacheFile(key: String): File =
         File(File(baseDir, key.substring(0, 2)), "$key.webp")
 
-    private companion object {
-        const val HEAD_BYTES = 160 * 1024
-        const val MAX_EDGE = 512
-        const val WEBP_QUALITY = 82
-        const val MEMORY_BYTES = 32 * 1024 * 1024
-        const val MAX_PARALLEL_LOADS = 4
-        const val MAX_FULL_BYTES = 64L * 1024 * 1024
+    companion object {
+        private const val HEAD_BYTES = 160 * 1024
+        private const val MAX_EDGE = 512
+        private const val WEBP_QUALITY = 82
+        private const val MEMORY_BYTES = 32 * 1024 * 1024
+        private const val MAX_PARALLEL_LOADS = 4
+        private const val MAX_FULL_BYTES = 64L * 1024 * 1024
+
+        /** Shared across share loaders; keys already contain the share id. */
+        private val memoryCache = object : LruCache<String, Bitmap>(MEMORY_BYTES) {
+            override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+        }
+
+        /** Drops decoded previews after the on-disk thumbnail cache is cleared. */
+        fun clearMemoryCache() {
+            memoryCache.evictAll()
+        }
     }
 }

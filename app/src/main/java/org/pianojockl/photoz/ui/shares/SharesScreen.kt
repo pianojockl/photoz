@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
@@ -50,21 +51,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.pianojockl.photoz.R
+import org.pianojockl.photoz.data.db.OfflineFolderEntity
 import org.pianojockl.photoz.data.db.WorkspaceEntity
+import org.pianojockl.photoz.data.offline.OfflineMode
+import org.pianojockl.photoz.data.offline.OfflineState
 import org.pianojockl.photoz.data.settings.ShareProfile
 import org.pianojockl.photoz.data.smb.SmbConnection
+import org.pianojockl.photoz.ui.formatSize
 import org.pianojockl.photoz.ui.theme.PhotozTheme
 
 @Composable
 fun SharesScreen(
     profiles: List<ShareProfile>,
     workspaces: List<WorkspaceEntity>,
+    offline: Map<String, OfflineFolderEntity>,
     onOpen: (ShareProfile) -> Unit,
     onOpenWorkspace: (WorkspaceEntity) -> Unit,
     onAdd: () -> Unit,
     onEdit: (ShareProfile) -> Unit,
     onDelete: (ShareProfile) -> Unit,
     onUnpin: (WorkspaceEntity) -> Unit,
+    onOpenStorage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var pendingDelete by remember { mutableStateOf<ShareProfile?>(null) }
@@ -72,11 +79,24 @@ fun SharesScreen(
     val visibleWorkspaces = remember(workspaces, profilesById) {
         workspaces.filter { profilesById.containsKey(it.shareId) }
     }
+    val offlineCounts = remember(offline) {
+        offline.values.groupingBy { it.shareId }.eachCount()
+    }
 
     Scaffold(
         modifier = modifier,
         topBar = {
-            TopAppBar(title = { Text(stringResource(R.string.shares_title)) })
+            TopAppBar(
+                title = { Text(stringResource(R.string.shares_title)) },
+                actions = {
+                    IconButton(onClick = onOpenStorage) {
+                        Icon(
+                            imageVector = Icons.Default.Download,
+                            contentDescription = stringResource(R.string.storage_open),
+                        )
+                    }
+                },
+            )
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
@@ -108,6 +128,7 @@ fun SharesScreen(
                         WorkspaceRow(
                             workspace = workspace,
                             shareLabel = profilesById[workspace.shareId]?.displayLabel.orEmpty(),
+                            offline = offline["${workspace.shareId}|${workspace.path}"],
                             onOpen = { onOpenWorkspace(workspace) },
                             onUnpin = { onUnpin(workspace) },
                         )
@@ -120,6 +141,7 @@ fun SharesScreen(
                 items(profiles, key = { it.id }) { profile ->
                     ShareRow(
                         profile = profile,
+                        offlineCount = offlineCounts[profile.id] ?: 0,
                         onOpen = { onOpen(profile) },
                         onEdit = { onEdit(profile) },
                         onDelete = { pendingDelete = profile },
@@ -167,9 +189,11 @@ private fun SectionHeader(text: String) {
 private fun WorkspaceRow(
     workspace: WorkspaceEntity,
     shareLabel: String,
+    offline: OfflineFolderEntity?,
     onOpen: () -> Unit,
     onUnpin: () -> Unit,
 ) {
+    val offlineText = workspaceOfflineSummary(offline)
     ListItem(
         leadingContent = {
             Icon(
@@ -179,9 +203,14 @@ private fun WorkspaceRow(
             )
         },
         supportingContent = {
+            val location = if (shareLabel.isBlank()) {
+                workspace.path
+            } else {
+                "$shareLabel · ${workspace.path}"
+            }
             Text(
-                text = if (shareLabel.isBlank()) workspace.path else "$shareLabel · ${workspace.path}",
-                maxLines = 1,
+                text = listOfNotNull(location, offlineText).joinToString(" · "),
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         },
@@ -205,8 +234,27 @@ private fun WorkspaceRow(
 }
 
 @Composable
+private fun workspaceOfflineSummary(offline: OfflineFolderEntity?): String? {
+    if (offline == null) return null
+    return when (offline.state) {
+        OfflineState.QUEUED, OfflineState.RUNNING ->
+            stringResource(R.string.folder_offline_downloading, offline.done, offline.total)
+
+        OfflineState.DONE -> if (offline.mode == OfflineMode.ORIGINALS && offline.bytes > 0) {
+            stringResource(R.string.folder_offline_originals, formatSize(offline.bytes))
+        } else {
+            stringResource(R.string.folder_offline_previews, offline.done)
+        }
+
+        OfflineState.FAILED -> stringResource(R.string.folder_offline_failed)
+        OfflineState.CANCELLED -> null
+    }
+}
+
+@Composable
 private fun ShareRow(
     profile: ShareProfile,
+    offlineCount: Int,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -223,7 +271,14 @@ private fun ShareRow(
         },
         supportingContent = {
             Text(
-                text = profile.connection.displayName,
+                text = listOfNotNull(
+                    profile.connection.displayName,
+                    if (offlineCount > 0) {
+                        stringResource(R.string.shares_offline_count, offlineCount)
+                    } else {
+                        null
+                    },
+                ).joinToString(" · "),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -311,12 +366,14 @@ private fun SharesScreenPreview() {
             workspaces = listOf(
                 WorkspaceEntity("1", "/261208", "261208", 0),
             ),
+            offline = emptyMap(),
             onOpen = {},
             onOpenWorkspace = {},
             onAdd = {},
             onEdit = {},
             onDelete = {},
             onUnpin = {},
+            onOpenStorage = {},
         )
     }
 }

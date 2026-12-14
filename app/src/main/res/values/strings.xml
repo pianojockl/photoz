@@ -24,6 +24,7 @@
     <string name="shares_menu">More</string>
     <string name="shares_delete_title">Delete share?</string>
     <string name="shares_delete_text">Remove “%1$s” from Photoz? Photos on the server are not touched.</string>
+    <string name="shares_offline_count">%1$d offline</string>
 
     <string name="share_edit_add">Add share</string>
     <string name="share_edit_edit">Edit share</string>
@@ -149,6 +150,8 @@
     <string name="pin_limit">You can pin at most 5 folders.</string>
 
     <string name="offline_title">Offline copy</string>
+    <string name="offline_title_folder">Offline copy · %1$s</string>
+    <string name="offline_indexed">EXIF for this folder is indexed on the device.</string>
     <string name="offline_intro">Keep this folder on the phone so it works without the home network.</string>
     <string name="offline_previews">Save previews (small)</string>
     <string name="offline_originals">Save originals (large)</string>
@@ -159,4 +162,43 @@
     <string name="offline_done_previews">%1$d photos available offline (previews only)</string>
     <string name="offline_done_originals">%1$d photos available offline (%2$s)</string>
     <string name="offline_failed">Download failed</string>
+
+    <string name="folder_indexed">EXIF indexed</string>
+    <string name="folder_offline_available">Available offline</string>
+    <string name="folder_offline_downloading">Offline download %1$d / %2$d</string>
+    <string name="folder_offline_previews">%1$d previews offline</string>
+    <string name="folder_offline_originals">%1$s offline</string>
+    <string name="folder_offline_failed">Offline download failed</string>
+
+    <string name="storage_title">Storage</string>
+    <string name="storage_open">Storage and cache</string>
+    <string name="storage_used">%1$s used on this device</string>
+    <string name="storage_summary">Caches can be deleted and are downloaded again when needed. Review marks and settings are never deleted here.</string>
+    <string name="storage_caches">Caches</string>
+    <string name="storage_thumbnails">Thumbnail previews</string>
+    <string name="storage_full">Full-size viewer cache</string>
+    <string name="storage_shares">Shared photo copies</string>
+    <string name="storage_usage">%1$s · %2$d files</string>
+    <string name="storage_empty">Nothing stored</string>
+    <string name="storage_exif">EXIF index</string>
+    <string name="storage_exif_detail">%1$d photos in %2$d folders</string>
+    <string name="storage_database">Review database</string>
+    <string name="storage_offline_folders">Offline folders</string>
+    <string name="storage_no_offline">No folders are stored offline. Long-press a folder in the gallery to keep it on the phone.</string>
+    <string name="storage_mode_originals">Originals</string>
+    <string name="storage_mode_previews">Previews</string>
+    <string name="storage_clear_originals_all">Delete all offline originals</string>
+    <string name="storage_remove_folder_title">Delete offline copy?</string>
+    <string name="storage_remove_folder_text">Remove the offline data for “%1$s” from this device? Photos on the server are not touched.</string>
+    <string name="storage_hint">Long-press a folder in the gallery to choose previews, originals or to remove its offline copy.</string>
+    <string name="storage_clear_thumbnails_title">Delete thumbnail previews?</string>
+    <string name="storage_clear_thumbnails_text">Previews are downloaded again while browsing. Folders that only kept previews will no longer be available offline; folders with originals keep working and regenerate previews.</string>
+    <string name="storage_clear_full_title">Delete the full-size viewer cache?</string>
+    <string name="storage_clear_full_text">Full-screen images are downloaded again when you open them. Photos stored as offline originals are not affected.</string>
+    <string name="storage_clear_shares_title">Delete shared photo copies?</string>
+    <string name="storage_clear_shares_text">Temporary copies made for sharing are removed. Photos already handed to Snapseed are not affected.</string>
+    <string name="storage_clear_exif_title">Delete the EXIF index?</string>
+    <string name="storage_clear_exif_text">Grouping, filters by camera data and the mixed-orientation layout rebuild the index when needed. Ratings and review marks are kept.</string>
+    <string name="storage_clear_offline_title">Delete all offline originals?</string>
+    <string name="storage_clear_offline_text">Original JPEGs kept for offline use are removed. Ratings, review marks and preview folders stay.</string>
 </resources>

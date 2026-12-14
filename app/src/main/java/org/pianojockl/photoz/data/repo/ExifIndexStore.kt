@@ -21,6 +21,18 @@ class ExifIndexStore(private val dao: PhotoExifDao) {
     suspend fun countFolder(shareId: String, folder: String): Int =
         dao.countFolder(shareId, folder)
 
+    /** Photo counts per indexed folder for one share. */
+    fun observeFolderCounts(shareId: String): Flow<Map<String, Int>> =
+        dao.observeFolderCounts(shareId).map { rows ->
+            rows.associate { it.folder to it.photoCount }
+        }
+
+    suspend fun countAll(): Int = dao.countAll()
+
+    suspend fun clearAll() {
+        dao.clearAll()
+    }
+
     suspend fun upsert(entries: List<PhotoExifEntity>) {
         if (entries.isNotEmpty()) dao.upsert(entries)
     }

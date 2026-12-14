@@ -77,6 +77,8 @@ data class BrowserState(
     val thumbnailShape: ThumbnailShape = ThumbnailShape.SQUARE,
     val index: IndexState = IndexState(),
     val offline: OfflineFolderEntity? = null,
+    val offlineFolders: Map<String, OfflineFolderEntity> = emptyMap(),
+    val indexedFolders: Set<String> = emptySet(),
     val pinnedPaths: Set<String> = emptySet(),
     val selection: Set<String> = emptySet(),
     val sortOrder: SortOrder = SortOrder.NAME_ASC,
@@ -161,6 +163,16 @@ class BrowserViewModel(
         pinned.filter { it.shareId == shareId }.mapTo(HashSet()) { it.path }
     }
 
+    /** Offline records for every folder of this share, keyed by folder path. */
+    private val offlineFolders = container.workspaces.observeOfflineAll().map { folders ->
+        folders.filter { it.shareId == shareId }.associateBy { it.path }
+    }
+
+    /** Paths of this share's folders that currently have an EXIF index. */
+    private val indexedFolders = container.exifIndex.observeFolderCounts(shareId).map { counts ->
+        counts.filterValues { it > 0 }.keys
+    }
+
     // Network listings and local state are kept separate so rating, viewing,
     // filtering or indexing never triggers an SMB directory listing.
     private val listing: Flow<BrowserState> = combine(
@@ -210,18 +222,42 @@ class BrowserViewModel(
         )
     }
 
+    private data class LocalState(
+        val offline: OfflineFolderEntity? = null,
+        val offlineFolders: Map<String, OfflineFolderEntity> = emptyMap(),
+        val indexedFolders: Set<String> = emptySet(),
+        val pinned: Set<String> = emptySet(),
+        val selection: Set<String> = emptySet(),
+    )
+
+    private val localState: Flow<LocalState> = combine(
+        offlineState,
+        offlineFolders,
+        indexedFolders,
+        pinnedPaths,
+        _selection,
+    ) { offline, folders, indexed, pinned, selection ->
+        LocalState(
+            offline = offline,
+            offlineFolders = folders,
+            indexedFolders = indexed,
+            pinned = pinned,
+            selection = selection,
+        )
+    }
+
     val state: StateFlow<BrowserState> = combine(
         base,
         indexState,
-        offlineState,
-        pinnedPaths,
-        _selection,
-    ) { browser, index, offline, pinned, selection ->
+        localState,
+    ) { browser, index, local ->
         browser.copy(
             index = index,
-            offline = offline,
-            pinnedPaths = pinned,
-            selection = selection,
+            offline = local.offline,
+            offlineFolders = local.offlineFolders,
+            indexedFolders = local.indexedFolders,
+            pinnedPaths = local.pinned,
+            selection = local.selection,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -337,7 +373,11 @@ class BrowserViewModel(
     }
 
     fun startOffline(mode: OfflineMode) {
-        val folder = state.value.path.value
+        startOfflineFor(state.value.path.value, mode)
+    }
+
+    /** Queues an offline copy for any folder, not just the open one. */
+    fun startOfflineFor(folder: String, mode: OfflineMode) {
         viewModelScope.launch {
             container.workspaces.markOffline(shareId, folder, mode, OfflineState.QUEUED)
         }
@@ -345,7 +385,10 @@ class BrowserViewModel(
     }
 
     fun cancelOffline() {
-        val folder = state.value.path.value
+        cancelOfflineFor(state.value.path.value)
+    }
+
+    fun cancelOfflineFor(folder: String) {
         container.cancelOffline(shareId, folder)
         viewModelScope.launch {
             container.workspaces.markCancelled(shareId, folder)
@@ -353,7 +396,10 @@ class BrowserViewModel(
     }
 
     fun removeOffline() {
-        val folder = state.value.path.value
+        removeOfflineFor(state.value.path.value)
+    }
+
+    fun removeOfflineFor(folder: String) {
         container.cancelOffline(shareId, folder)
         viewModelScope.launch {
             container.offlineFiles.deleteFolder(shareId, folder)

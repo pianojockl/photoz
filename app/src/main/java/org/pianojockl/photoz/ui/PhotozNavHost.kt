@@ -28,6 +28,8 @@ import org.pianojockl.photoz.ui.shares.ShareEditScreen
 import org.pianojockl.photoz.ui.shares.ShareEditViewModel
 import org.pianojockl.photoz.ui.shares.SharesScreen
 import org.pianojockl.photoz.ui.shares.SharesViewModel
+import org.pianojockl.photoz.ui.storage.StorageScreen
+import org.pianojockl.photoz.ui.storage.StorageViewModel
 
 @Composable
 fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
@@ -47,10 +49,12 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val viewModel: SharesViewModel = viewModel(factory = factory)
             val profiles by viewModel.profiles.collectAsStateWithLifecycle()
             val workspaces by viewModel.workspaces.collectAsStateWithLifecycle()
+            val offline by viewModel.offline.collectAsStateWithLifecycle()
 
             SharesScreen(
                 profiles = profiles,
                 workspaces = workspaces,
+                offline = offline,
                 onOpen = { profile -> navController.navigate("browse/${profile.id}") },
                 onOpenWorkspace = { workspace ->
                     navController.navigate(
@@ -61,6 +65,35 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onEdit = { profile -> navController.navigate("edit/${profile.id}") },
                 onDelete = { profile -> viewModel.deleteShare(profile.id) },
                 onUnpin = { workspace -> viewModel.unpin(workspace.shareId, workspace.path) },
+                onOpenStorage = { navController.navigate(ROUTE_STORAGE) },
+            )
+        }
+
+        composable(ROUTE_STORAGE) {
+            val factory = remember(container) {
+                viewModelFactory {
+                    initializer { StorageViewModel(container) }
+                }
+            }
+            val viewModel: StorageViewModel = viewModel(factory = factory)
+            val usage by viewModel.usage.collectAsStateWithLifecycle()
+            val offlineFolders by viewModel.offlineFolders.collectAsStateWithLifecycle()
+            val shareLabels by viewModel.shareLabels.collectAsStateWithLifecycle()
+            val working by viewModel.working.collectAsStateWithLifecycle()
+
+            StorageScreen(
+                usage = usage,
+                offlineFolders = offlineFolders,
+                shareLabels = shareLabels,
+                working = working,
+                onBack = { navController.popBackStack() },
+                onRefresh = viewModel::refresh,
+                onClearThumbnails = viewModel::clearThumbnails,
+                onClearFullImages = viewModel::clearFullImages,
+                onClearShares = viewModel::clearShares,
+                onClearExif = viewModel::clearExifIndex,
+                onClearOfflineOriginals = viewModel::clearOfflineOriginals,
+                onRemoveOffline = viewModel::removeOffline,
             )
         }
 
@@ -150,6 +183,9 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onOfflineStart = viewModel::startOffline,
                 onOfflineCancel = viewModel::cancelOffline,
                 onOfflineRemove = viewModel::removeOffline,
+                onOfflineStartFor = viewModel::startOfflineFor,
+                onOfflineCancelFor = viewModel::cancelOfflineFor,
+                onOfflineRemoveFor = viewModel::removeOfflineFor,
             )
         }
 
@@ -224,6 +260,7 @@ private const val ARG_PROFILE_ID = "profileId"
 private const val ARG_PATH = "path"
 
 private const val ROUTE_SHARES = "shares"
+private const val ROUTE_STORAGE = "storage"
 private const val ROUTE_BROWSE = "browse/{$ARG_SHARE_ID}?$ARG_PATH={$ARG_PATH}"
 private const val ROUTE_EDIT = "edit"
 private const val ROUTE_EDIT_EXISTING = "edit/{$ARG_PROFILE_ID}"

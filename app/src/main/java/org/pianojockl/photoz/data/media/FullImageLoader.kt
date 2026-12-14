@@ -33,9 +33,7 @@ class FullImageLoader(
 ) {
 
     private val baseDir = File(context.filesDir, "full/$shareId")
-    private val memory = object : LruCache<String, Bitmap>(MEMORY_BYTES) {
-        override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
-    }
+    private val memory = memoryCache
     private val permits = Semaphore(MAX_PARALLEL_LOADS)
     private val locks = ConcurrentHashMap<String, Mutex>()
 
@@ -97,11 +95,21 @@ class FullImageLoader(
     private fun cacheFile(key: String): File =
         File(File(baseDir, key.substring(0, 2)), "$key.jpg")
 
-    private companion object {
-        const val MAX_EDGE = 2048
-        const val JPEG_QUALITY = 90
-        const val MEMORY_BYTES = 48 * 1024 * 1024
-        const val MAX_PARALLEL_LOADS = 2
-        const val MAX_BYTES = 64L * 1024 * 1024
+    companion object {
+        private const val MAX_EDGE = 2048
+        private const val JPEG_QUALITY = 90
+        private const val MEMORY_BYTES = 48 * 1024 * 1024
+        private const val MAX_PARALLEL_LOADS = 2
+        private const val MAX_BYTES = 64L * 1024 * 1024
+
+        /** Shared across share loaders; keys already contain the share id. */
+        private val memoryCache = object : LruCache<String, Bitmap>(MEMORY_BYTES) {
+            override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+        }
+
+        /** Drops decoded images after the on-disk full-size cache is cleared. */
+        fun clearMemoryCache() {
+            memoryCache.evictAll()
+        }
     }
 }

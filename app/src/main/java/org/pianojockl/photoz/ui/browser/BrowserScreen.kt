@@ -159,6 +159,9 @@ fun BrowserScreen(
     onOfflineStart: (OfflineMode) -> Unit,
     onOfflineCancel: () -> Unit,
     onOfflineRemove: () -> Unit,
+    onOfflineStartFor: (String, OfflineMode) -> Unit,
+    onOfflineCancelFor: (String) -> Unit,
+    onOfflineRemoveFor: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val visiblePhotos = remember(state.photos, state.reviews, state.filter) {
@@ -166,6 +169,7 @@ fun BrowserScreen(
     }
     var offlineDialog by remember { mutableStateOf(false) }
     var gridDialog by remember { mutableStateOf(false) }
+    var offlineFolder by remember { mutableStateOf<SmbEntry?>(null) }
     val selection = state.selection
     val selecting = state.selecting
 
@@ -261,6 +265,7 @@ fun BrowserScreen(
                     onIndexFolder = onIndexFolder,
                     onCancelIndex = onCancelIndex,
                     onOfflineCancel = onOfflineCancel,
+                    onFolderOffline = { offlineFolder = it },
                     loadThumbnail = loadThumbnail,
                 )
             }
@@ -287,10 +292,32 @@ fun BrowserScreen(
     if (offlineDialog) {
         OfflineDialog(
             offline = state.offline,
+            indexed = state.indexedFolders.contains(state.path.value),
             onStart = onOfflineStart,
             onCancel = onOfflineCancel,
             onRemove = onOfflineRemove,
             onDismiss = { offlineDialog = false },
+        )
+    }
+
+    offlineFolder?.let { folder ->
+        OfflineDialog(
+            folderName = folder.name,
+            offline = state.offlineFolders[folder.path.value],
+            indexed = state.indexedFolders.contains(folder.path.value),
+            onStart = { mode ->
+                onOfflineStartFor(folder.path.value, mode)
+                offlineFolder = null
+            },
+            onCancel = {
+                onOfflineCancelFor(folder.path.value)
+                offlineFolder = null
+            },
+            onRemove = {
+                onOfflineRemoveFor(folder.path.value)
+                offlineFolder = null
+            },
+            onDismiss = { offlineFolder = null },
         )
     }
 
@@ -438,6 +465,8 @@ private fun OfflineDialog(
     onCancel: () -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
+    folderName: String? = null,
+    indexed: Boolean = false,
 ) {
     val state = offline?.state
     val done = offline?.done ?: 0
@@ -448,7 +477,15 @@ private fun OfflineDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.offline_title)) },
+        title = {
+            Text(
+                text = if (folderName != null) {
+                    stringResource(R.string.offline_title_folder, folderName)
+                } else {
+                    stringResource(R.string.offline_title)
+                },
+            )
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (state) {
@@ -506,6 +543,14 @@ private fun OfflineDialog(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+
+                if (indexed) {
+                    Text(
+                        text = stringResource(R.string.offline_indexed),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         },
@@ -767,6 +812,7 @@ private fun ContentGrid(
     onIndexFolder: () -> Unit,
     onCancelIndex: () -> Unit,
     onOfflineCancel: () -> Unit,
+    onFolderOffline: (SmbEntry) -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
 ) {
     val gridState = rememberLazyStaggeredGridState()
@@ -878,7 +924,13 @@ private fun ContentGrid(
             key = { "folder:${it.path.value}" },
             span = { StaggeredGridItemSpan.FullLine },
         ) { folder ->
-            FolderRow(folder = folder, onClick = { openFolder(folder.path) })
+            FolderRow(
+                folder = folder,
+                offline = state.offlineFolders[folder.path.value],
+                indexed = folder.path.value in state.indexedFolders,
+                onClick = { openFolder(folder.path) },
+                onLongClick = { onFolderOffline(folder) },
+            )
         }
 
         if (photos.isNotEmpty()) {
@@ -1046,16 +1098,32 @@ private fun Breadcrumbs(state: BrowserState, onJump: (Int) -> Unit) {
 }
 
 @Composable
-private fun FolderRow(folder: SmbEntry, onClick: () -> Unit) {
+private fun FolderRow(
+    folder: SmbEntry,
+    offline: OfflineFolderEntity?,
+    indexed: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val detail = offlineSummary(offline)
     ListItem(
         supportingContent = {
             val date = formatDate(folder.modifiedAt)
+            val parts = buildList {
+                add(
+                    if (date.isEmpty()) {
+                        stringResource(R.string.browser_folder)
+                    } else {
+                        "${stringResource(R.string.browser_folder)} · $date"
+                    },
+                )
+                detail?.let { add(it) }
+                if (offline == null && indexed) add(stringResource(R.string.folder_indexed))
+            }
             Text(
-                text = if (date.isEmpty()) {
-                    stringResource(R.string.browser_folder)
-                } else {
-                    "${stringResource(R.string.browser_folder)} · $date"
-                },
+                text = parts.joinToString(" · "),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         },
         leadingContent = {
@@ -1065,9 +1133,37 @@ private fun FolderRow(folder: SmbEntry, onClick: () -> Unit) {
                 tint = MaterialTheme.colorScheme.primary,
             )
         },
-        modifier = Modifier.clickable(onClick = onClick),
+        trailingContent = {
+            if (offline?.state == OfflineState.DONE) {
+                Icon(
+                    imageVector = Icons.Default.Download,
+                    contentDescription = stringResource(R.string.folder_offline_available),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        },
+        modifier = Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Text(text = folder.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** One-line offline status shown under a folder name. */
+@Composable
+private fun offlineSummary(offline: OfflineFolderEntity?): String? {
+    if (offline == null) return null
+    return when (offline.state) {
+        OfflineState.QUEUED, OfflineState.RUNNING ->
+            stringResource(R.string.folder_offline_downloading, offline.done, offline.total)
+
+        OfflineState.DONE -> if (offline.mode == OfflineMode.ORIGINALS && offline.bytes > 0) {
+            stringResource(R.string.folder_offline_originals, formatSize(offline.bytes))
+        } else {
+            stringResource(R.string.folder_offline_previews, offline.done)
+        }
+
+        OfflineState.FAILED -> stringResource(R.string.folder_offline_failed)
+        OfflineState.CANCELLED -> null
     }
 }
 
@@ -1492,6 +1588,9 @@ private fun BrowserScreenPreview() {
             onOfflineStart = {},
             onOfflineCancel = {},
             onOfflineRemove = {},
+            onOfflineStartFor = { _, _ -> },
+            onOfflineCancelFor = {},
+            onOfflineRemoveFor = {},
         )
     }
 }

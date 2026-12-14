@@ -31,6 +31,8 @@ Photoz is built around a thumbnail cache:
 - [x] EXIF sheet (exposure, focus, camera, GPS)
 - [x] Group a folder by ISO, aperture, shutter, focal length, lens or date
 - [x] Pinned workspaces and offline folders (previews or originals)
+- [x] Long-press a folder to choose previews, originals or remove its offline copy
+- [x] Storage overview: cache sizes and per-part deletion (thumbnails, full-size, shares, EXIF index)
 - [x] Filters: unseen, seen, keepers, rejects
 - [ ] Automatic "done" detection from the Snapseed output folder
 

@@ -30,6 +30,7 @@ import org.pianojockl.photoz.data.settings.SettingsRepository
 import org.pianojockl.photoz.data.share.ShareRepository
 import org.pianojockl.photoz.data.smb.SmbClientProvider
 import org.pianojockl.photoz.data.smb.SmbConnection
+import org.pianojockl.photoz.data.storage.CacheManager
 
 /** Process-wide dependencies. Replace with proper DI if this ever grows. */
 class AppContainer(context: Context) {
@@ -53,6 +54,7 @@ class AppContainer(context: Context) {
     val photos = PhotoStore(database.photoDao())
     val exifIndex = ExifIndexStore(database.photoExifDao())
     val workspaces = WorkspaceStore(database.workspaceDao(), database.offlineFolderDao())
+    val cache = CacheManager(appContext, database.photoExifDao())
 
     init {
         scope.launch { shares.cleanup() }

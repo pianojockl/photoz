@@ -39,6 +39,11 @@ class WorkspaceStore(
     fun observeOffline(shareId: String, path: String): Flow<OfflineFolderEntity?> =
         offlineFolders.observe(shareId, path)
 
+    /** Every offline folder on the device, across shares. */
+    fun observeOfflineAll(): Flow<List<OfflineFolderEntity>> = offlineFolders.observeAll()
+
+    suspend fun allOffline(): List<OfflineFolderEntity> = offlineFolders.findAll()
+
     suspend fun offline(shareId: String, path: String): OfflineFolderEntity? =
         offlineFolders.find(shareId, path)
 
@@ -76,5 +81,18 @@ class WorkspaceStore(
 
     suspend fun deleteOffline(shareId: String, path: String) {
         offlineFolders.delete(shareId, path)
+    }
+
+    /**
+     * Invalidates previews-only offline folders after the thumbnail cache has
+     * been cleared: their previews no longer exist on disk. Folders that also
+     * kept originals stay usable because previews regenerate from them.
+     */
+    suspend fun markPreviewsCleared() {
+        offlineFolders.setStateForMode(
+            mode = OfflineMode.PREVIEWS,
+            state = OfflineState.CANCELLED,
+            updatedAt = System.currentTimeMillis(),
+        )
     }
 }
