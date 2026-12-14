@@ -18,6 +18,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,6 +36,7 @@ fun ExifSheet(
     loadExif: suspend (SmbEntry) -> PhotoExif?,
     onDismiss: () -> Unit,
 ) {
+    var loading by remember(entry.path.value) { mutableStateOf(true) }
     val exif by produceState<PhotoExif?>(
         initialValue = null,
         key1 = entry.path.value,
@@ -40,6 +44,7 @@ fun ExifSheet(
         key3 = entry.modifiedAt,
     ) {
         value = loadExif(entry)
+        loading = false
     }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
@@ -60,13 +65,21 @@ fun ExifSheet(
 
             val data = exif
             if (data == null) {
-                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    CircularProgressIndicator(Modifier.padding(4.dp))
-                    Spacer(Modifier.height(8.dp))
+                if (loading) {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.padding(4.dp))
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(R.string.exif_reading),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(start = 16.dp),
+                        )
+                    }
+                } else {
                     Text(
-                        text = stringResource(R.string.exif_reading),
+                        text = stringResource(R.string.exif_unavailable),
                         style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(start = 16.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             } else {

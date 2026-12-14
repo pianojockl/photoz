@@ -6,13 +6,20 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
-    entities = [PhotoEntity::class, PhotoExifEntity::class],
-    version = 2,
+    entities = [
+        PhotoEntity::class,
+        PhotoExifEntity::class,
+        WorkspaceEntity::class,
+        OfflineFolderEntity::class,
+    ],
+    version = 3,
     exportSchema = false,
 )
 abstract class PhotozDatabase : RoomDatabase() {
     abstract fun photoDao(): PhotoDao
     abstract fun photoExifDao(): PhotoExifDao
+    abstract fun workspaceDao(): WorkspaceDao
+    abstract fun offlineFolderDao(): OfflineFolderDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -34,6 +41,33 @@ abstract class PhotozDatabase : RoomDatabase() {
                         "`afType` TEXT, " +
                         "`gps` INTEGER NOT NULL, " +
                         "`indexedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`shareId`, `path`))",
+                )
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `workspaces` (" +
+                        "`shareId` TEXT NOT NULL, " +
+                        "`path` TEXT NOT NULL, " +
+                        "`label` TEXT NOT NULL, " +
+                        "`pinnedAt` INTEGER NOT NULL, " +
+                        "`lastOpenedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`shareId`, `path`))",
+                )
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `offline_folders` (" +
+                        "`shareId` TEXT NOT NULL, " +
+                        "`path` TEXT NOT NULL, " +
+                        "`mode` TEXT NOT NULL, " +
+                        "`state` TEXT NOT NULL, " +
+                        "`total` INTEGER NOT NULL, " +
+                        "`done` INTEGER NOT NULL, " +
+                        "`bytes` INTEGER NOT NULL, " +
+                        "`error` TEXT, " +
+                        "`updatedAt` INTEGER NOT NULL, " +
                         "PRIMARY KEY(`shareId`, `path`))",
                 )
             }

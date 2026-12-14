@@ -2,6 +2,12 @@ package org.pianojockl.photoz
 
 import android.content.Context
 import androidx.room.Room
+import androidx.work.Constraints
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.workDataOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -10,8 +16,16 @@ import org.pianojockl.photoz.data.db.PhotozDatabase
 import org.pianojockl.photoz.data.media.ExifLoader
 import org.pianojockl.photoz.data.media.FullImageLoader
 import org.pianojockl.photoz.data.media.ThumbnailLoader
+import org.pianojockl.photoz.data.offline.ARG_MODE
+import org.pianojockl.photoz.data.offline.ARG_PATH
+import org.pianojockl.photoz.data.offline.ARG_SHARE_ID
+import org.pianojockl.photoz.data.offline.OfflineFiles
+import org.pianojockl.photoz.data.offline.OfflineFolderWorker
+import org.pianojockl.photoz.data.offline.OfflineMode
+import org.pianojockl.photoz.data.offline.offlineWorkName
 import org.pianojockl.photoz.data.repo.ExifIndexStore
 import org.pianojockl.photoz.data.repo.PhotoStore
+import org.pianojockl.photoz.data.repo.WorkspaceStore
 import org.pianojockl.photoz.data.settings.SettingsRepository
 import org.pianojockl.photoz.data.share.ShareRepository
 import org.pianojockl.photoz.data.smb.SmbClientProvider
@@ -25,23 +39,53 @@ class AppContainer(context: Context) {
 
     val settings = SettingsRepository(appContext)
     val smbClients = SmbClientProvider()
-    val shares = ShareRepository(appContext, smbClients)
+    val offlineFiles = OfflineFiles(appContext)
+    val shares = ShareRepository(appContext, smbClients, offlineFiles)
 
     private val database = Room.databaseBuilder(appContext, PhotozDatabase::class.java, "photoz.db")
-        .addMigrations(PhotozDatabase.MIGRATION_1_2)
+        .addMigrations(PhotozDatabase.MIGRATION_1_2, PhotozDatabase.MIGRATION_2_3)
         .build()
+
     val photos = PhotoStore(database.photoDao())
     val exifIndex = ExifIndexStore(database.photoExifDao())
+    val workspaces = WorkspaceStore(database.workspaceDao(), database.offlineFolderDao())
 
     init {
         scope.launch { shares.cleanup() }
     }
 
     fun thumbnails(shareId: String, connection: SmbConnection): ThumbnailLoader =
-        ThumbnailLoader(appContext, smbClients, connection, shareId)
+        ThumbnailLoader(appContext, smbClients, offlineFiles, connection, shareId)
 
     fun fullImages(shareId: String, connection: SmbConnection): FullImageLoader =
-        FullImageLoader(appContext, smbClients, connection, shareId)
+        FullImageLoader(appContext, smbClients, offlineFiles, connection, shareId)
 
-    fun exif(connection: SmbConnection): ExifLoader = ExifLoader(smbClients, connection)
+    fun exif(shareId: String, connection: SmbConnection): ExifLoader =
+        ExifLoader(smbClients, offlineFiles, shareId, connection)
+
+    fun enqueueOffline(shareId: String, path: String, mode: OfflineMode) {
+        val request = OneTimeWorkRequestBuilder<OfflineFolderWorker>()
+            .setInputData(
+                workDataOf(
+                    ARG_SHARE_ID to shareId,
+                    ARG_PATH to path,
+                    ARG_MODE to mode.name,
+                ),
+            )
+            .setConstraints(
+                Constraints.Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .build(),
+            )
+            .build()
+        WorkManager.getInstance(appContext).enqueueUniqueWork(
+            offlineWorkName(shareId, path),
+            ExistingWorkPolicy.REPLACE,
+            request,
+        )
+    }
+
+    fun cancelOffline(shareId: String, path: String) {
+        WorkManager.getInstance(appContext).cancelUniqueWork(offlineWorkName(shareId, path))
+    }
 }

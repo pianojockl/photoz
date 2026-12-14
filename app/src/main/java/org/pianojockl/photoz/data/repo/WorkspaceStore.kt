@@ -1,0 +1,80 @@
+package org.pianojockl.photoz.data.repo
+
+import kotlinx.coroutines.flow.Flow
+import org.pianojockl.photoz.data.db.OfflineFolderDao
+import org.pianojockl.photoz.data.db.OfflineFolderEntity
+import org.pianojockl.photoz.data.db.WorkspaceDao
+import org.pianojockl.photoz.data.db.WorkspaceEntity
+import org.pianojockl.photoz.data.offline.OfflineMode
+import org.pianojockl.photoz.data.offline.OfflineState
+
+/** Pinned workspace folders and offline download state. */
+class WorkspaceStore(
+    private val workspaces: WorkspaceDao,
+    private val offlineFolders: OfflineFolderDao,
+) {
+
+    fun observePinned(): Flow<List<WorkspaceEntity>> = workspaces.observeAll()
+
+    suspend fun isPinned(shareId: String, path: String): Boolean =
+        workspaces.find(shareId, path) != null
+
+    suspend fun pinnedCount(): Int = workspaces.count()
+
+    suspend fun pin(shareId: String, path: String, label: String) {
+        workspaces.upsert(
+            WorkspaceEntity(
+                shareId = shareId,
+                path = path,
+                label = label,
+                pinnedAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun unpin(shareId: String, path: String) {
+        workspaces.delete(shareId, path)
+    }
+
+    fun observeOffline(shareId: String, path: String): Flow<OfflineFolderEntity?> =
+        offlineFolders.observe(shareId, path)
+
+    suspend fun offline(shareId: String, path: String): OfflineFolderEntity? =
+        offlineFolders.find(shareId, path)
+
+    suspend fun markOffline(
+        shareId: String,
+        path: String,
+        mode: OfflineMode,
+        state: OfflineState,
+        total: Int = 0,
+        done: Int = 0,
+        bytes: Long = 0L,
+        error: String? = null,
+    ) {
+        offlineFolders.upsert(
+            OfflineFolderEntity(
+                shareId = shareId,
+                path = path,
+                mode = mode,
+                state = state,
+                total = total,
+                done = done,
+                bytes = bytes,
+                error = error,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun markCancelled(shareId: String, path: String) {
+        val current = offlineFolders.find(shareId, path) ?: return
+        offlineFolders.upsert(
+            current.copy(state = OfflineState.CANCELLED, updatedAt = System.currentTimeMillis()),
+        )
+    }
+
+    suspend fun deleteOffline(shareId: String, path: String) {
+        offlineFolders.delete(shareId, path)
+    }
+}

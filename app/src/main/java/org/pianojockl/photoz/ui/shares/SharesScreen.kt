@@ -4,12 +4,11 @@ package org.pianojockl.photoz.ui.shares
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -17,11 +16,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.pianojockl.photoz.R
+import org.pianojockl.photoz.data.db.WorkspaceEntity
 import org.pianojockl.photoz.data.settings.ShareProfile
 import org.pianojockl.photoz.data.smb.SmbConnection
 import org.pianojockl.photoz.ui.theme.PhotozTheme
@@ -56,13 +58,20 @@ import org.pianojockl.photoz.ui.theme.PhotozTheme
 @Composable
 fun SharesScreen(
     profiles: List<ShareProfile>,
+    workspaces: List<WorkspaceEntity>,
     onOpen: (ShareProfile) -> Unit,
+    onOpenWorkspace: (WorkspaceEntity) -> Unit,
     onAdd: () -> Unit,
     onEdit: (ShareProfile) -> Unit,
     onDelete: (ShareProfile) -> Unit,
+    onUnpin: (WorkspaceEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var pendingDelete by remember { mutableStateOf<ShareProfile?>(null) }
+    val profilesById = remember(profiles) { profiles.associateBy { it.id } }
+    val visibleWorkspaces = remember(workspaces, profilesById) {
+        workspaces.filter { profilesById.containsKey(it.shareId) }
+    }
 
     Scaffold(
         modifier = modifier,
@@ -91,6 +100,23 @@ fun SharesScreen(
                     .padding(innerPadding),
                 contentPadding = PaddingValues(bottom = 96.dp),
             ) {
+                if (visibleWorkspaces.isNotEmpty()) {
+                    item(key = "pinned-header") {
+                        SectionHeader(stringResource(R.string.pinned_folders))
+                    }
+                    items(visibleWorkspaces, key = { "w:${it.shareId}:${it.path}" }) { workspace ->
+                        WorkspaceRow(
+                            workspace = workspace,
+                            shareLabel = profilesById[workspace.shareId]?.displayLabel.orEmpty(),
+                            onOpen = { onOpenWorkspace(workspace) },
+                            onUnpin = { onUnpin(workspace) },
+                        )
+                    }
+                }
+
+                item(key = "shares-header") {
+                    SectionHeader(stringResource(R.string.shares_title))
+                }
                 items(profiles, key = { it.id }) { profile ->
                     ShareRow(
                         profile = profile,
@@ -123,6 +149,57 @@ fun SharesScreen(
                     Text(stringResource(R.string.action_cancel))
                 }
             },
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun WorkspaceRow(
+    workspace: WorkspaceEntity,
+    shareLabel: String,
+    onOpen: () -> Unit,
+    onUnpin: () -> Unit,
+) {
+    ListItem(
+        leadingContent = {
+            Icon(
+                imageVector = Icons.Default.PushPin,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        supportingContent = {
+            Text(
+                text = if (shareLabel.isBlank()) workspace.path else "$shareLabel · ${workspace.path}",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        trailingContent = {
+            IconButton(onClick = onUnpin) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.unpin_folder),
+                )
+            }
+        },
+        modifier = Modifier.clickable(onClick = onOpen),
+    ) {
+        Text(
+            text = workspace.label,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -231,10 +308,15 @@ private fun SharesScreenPreview() {
                 ShareProfile("1", "Pictures", SmbConnection("nas", "pictures")),
                 ShareProfile("2", "Archive", SmbConnection("nas", "archive")),
             ),
+            workspaces = listOf(
+                WorkspaceEntity("1", "/261208", "261208", 0),
+            ),
             onOpen = {},
+            onOpenWorkspace = {},
             onAdd = {},
             onEdit = {},
             onDelete = {},
+            onUnpin = {},
         )
     }
 }

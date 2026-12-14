@@ -65,6 +65,7 @@
     <string name="share_failed">Could not prepare the photo for sharing</string>
 
     <string name="exif_reading">Reading EXIF…</string>
+    <string name="exif_unavailable">EXIF is not available offline for this photo.</string>
     <string name="exif_section_exposure">Exposure</string>
     <string name="exif_section_focus">Focus</string>
     <string name="exif_section_camera">Camera</string>
@@ -109,4 +110,33 @@
     <string name="index_failed">Indexing failed: %1$s</string>
     <string name="index_action">Index folder</string>
     <string name="index_cancel">Cancel</string>
+
+    <string name="more">More</string>
+    <string name="filter_by">Filter</string>
+    <string name="filter_all">All photos</string>
+    <string name="filter_unseen">Unseen</string>
+    <string name="filter_seen">Seen</string>
+    <string name="filter_keepers">Keepers (★)</string>
+    <string name="filter_rejects">Rejects (✗)</string>
+    <string name="filter_showing">%1$d of %2$d photos</string>
+    <string name="filter_empty">No photos match this filter.</string>
+    <string name="filter_show_all">Show all photos</string>
+
+    <string name="pin_folder">Pin folder</string>
+    <string name="unpin_folder">Unpin folder</string>
+    <string name="pinned_folders">Pinned folders</string>
+    <string name="shares_section">SMB shares</string>
+    <string name="pin_limit">You can pin at most 5 folders.</string>
+
+    <string name="offline_title">Offline copy</string>
+    <string name="offline_intro">Keep this folder on the phone so it works without the home network.</string>
+    <string name="offline_previews">Save previews (small)</string>
+    <string name="offline_originals">Save originals (large)</string>
+    <string name="offline_originals_warning">Originals can take several GB in a large folder.</string>
+    <string name="offline_progress">Downloading… %1$d / %2$d</string>
+    <string name="offline_cancel">Cancel download</string>
+    <string name="offline_remove">Remove offline copy</string>
+    <string name="offline_done_previews">%1$d photos available offline (previews only)</string>
+    <string name="offline_done_originals">%1$d photos available offline (%2$s)</string>
+    <string name="offline_failed">Download failed</string>
 </resources>

@@ -32,6 +32,10 @@ class SettingsRepository(context: Context) {
         GroupBy.fromStorage(prefs[KEY_GROUP_BY])
     }
 
+    val photoFilter: Flow<PhotoFilter> = store.data.map { prefs ->
+        PhotoFilter.fromStorage(prefs[KEY_PHOTO_FILTER])
+    }
+
     suspend fun profile(id: String): ShareProfile? =
         profiles.first().firstOrNull { it.id == id }
 
@@ -57,6 +61,12 @@ class SettingsRepository(context: Context) {
     suspend fun setGroupBy(groupBy: GroupBy) {
         store.edit { prefs ->
             prefs[KEY_GROUP_BY] = groupBy.name
+        }
+    }
+
+    suspend fun setPhotoFilter(filter: PhotoFilter) {
+        store.edit { prefs ->
+            prefs[KEY_PHOTO_FILTER] = filter.name
         }
     }
 
@@ -151,6 +161,7 @@ class SettingsRepository(context: Context) {
         val KEY_PROFILES = stringPreferencesKey("profiles")
         val KEY_SORT_ORDER = stringPreferencesKey("sortOrder")
         val KEY_GROUP_BY = stringPreferencesKey("groupBy")
+        val KEY_PHOTO_FILTER = stringPreferencesKey("photoFilter")
 
         val KEY_LEGACY_HOST = stringPreferencesKey("host")
         val KEY_LEGACY_SHARE = stringPreferencesKey("share")

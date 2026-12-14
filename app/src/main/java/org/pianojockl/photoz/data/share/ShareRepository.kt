@@ -3,6 +3,7 @@ package org.pianojockl.photoz.data.share
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.pianojockl.photoz.data.offline.OfflineFiles
 import org.pianojockl.photoz.data.smb.SmbClientProvider
 import org.pianojockl.photoz.data.smb.SmbConnection
 import org.pianojockl.photoz.data.smb.SmbEntry
@@ -17,6 +18,7 @@ import java.security.MessageDigest
 class ShareRepository(
     private val context: Context,
     private val clients: SmbClientProvider,
+    private val offlineFiles: OfflineFiles,
 ) {
 
     suspend fun prepare(
@@ -28,9 +30,12 @@ class ShareRepository(
         val file = File(directory, entry.name.ifBlank { "photo.jpg" })
         if (file.isFile && file.length() == entry.sizeBytes) return@withContext file
 
-        val bytes = runCatching {
-            clients.session(connection).readAll(entry.path, MAX_BYTES)
-        }.getOrNull() ?: return@withContext null
+        val offline = offlineFiles.original(shareId, entry)
+        val bytes = if (offline != null) {
+            runCatching { offline.readBytes() }.getOrNull()
+        } else {
+            runCatching { clients.session(connection).readAll(entry.path, MAX_BYTES) }.getOrNull()
+        } ?: return@withContext null
         if (bytes.isEmpty()) return@withContext null
 
         file.writeBytes(bytes)

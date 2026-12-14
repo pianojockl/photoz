@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import androidx.exifinterface.media.ExifInterface
 import java.io.ByteArrayInputStream
+import java.io.File
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -36,18 +37,45 @@ internal object BitmapTools {
         val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
         val decoded = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, options) ?: return null
         val oriented = applyOrientation(decoded, orientation)
+        return scaleToMax(oriented, maxEdge)
+    }
 
-        val longest = max(oriented.width, oriented.height)
-        if (longest <= maxEdge) return oriented
+    /** Same as [decodeScaled], but for a local file (offline originals). */
+    fun decodeFileScaled(file: File, maxEdge: Int): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sampleSize = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sampleSize * 2) >= maxEdge) {
+            sampleSize *= 2
+        }
+        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val decoded = BitmapFactory.decodeFile(file.absolutePath, options) ?: return null
+
+        val orientation = runCatching {
+            ExifInterface(file).getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL,
+            )
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+        val oriented = applyOrientation(decoded, orientation)
+        return scaleToMax(oriented, maxEdge)
+    }
+
+    private fun scaleToMax(bitmap: Bitmap, maxEdge: Int): Bitmap {
+        val longest = max(bitmap.width, bitmap.height)
+        if (longest <= maxEdge) return bitmap
 
         val scale = maxEdge.toFloat() / longest
         val scaled = Bitmap.createScaledBitmap(
-            oriented,
-            (oriented.width * scale).roundToInt().coerceAtLeast(1),
-            (oriented.height * scale).roundToInt().coerceAtLeast(1),
+            bitmap,
+            (bitmap.width * scale).roundToInt().coerceAtLeast(1),
+            (bitmap.height * scale).roundToInt().coerceAtLeast(1),
             true,
         )
-        if (scaled !== oriented) oriented.recycle()
+        if (scaled !== bitmap) bitmap.recycle()
         return scaled
     }
 

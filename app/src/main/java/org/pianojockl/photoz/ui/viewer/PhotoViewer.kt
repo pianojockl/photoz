@@ -76,7 +76,7 @@ fun PhotoViewer(
     initialIndex: Int,
     reviews: Map<String, PhotoState>,
     onClose: () -> Unit,
-    onPageChange: (Int) -> Unit,
+    onPageChange: (Int, SmbEntry) -> Unit,
     onRate: (SmbEntry, Rating) -> Unit,
     onShare: suspend (SmbEntry) -> File?,
     onShared: (SmbEntry) -> Unit,
@@ -100,7 +100,9 @@ fun PhotoViewer(
 
     LaunchedEffect(pagerState.currentPage) {
         zoomed = false
-        onPageChange(pagerState.currentPage)
+        photos.getOrNull(pagerState.currentPage)?.let { entry ->
+            onPageChange(pagerState.currentPage, entry)
+        }
     }
 
     // Warm the images next to the current one so swiping feels immediate.
@@ -275,13 +277,16 @@ private fun ViewerPage(
     loadFullImage: suspend (SmbEntry) -> Bitmap?,
     onZoomChanged: (Boolean) -> Unit,
 ) {
+    var fullImageFailed by remember(entry.path.value) { mutableStateOf(false) }
     val full by produceState<Bitmap?>(
         initialValue = null,
         key1 = entry.path.value,
         key2 = entry.sizeBytes,
         key3 = entry.modifiedAt,
     ) {
-        value = loadFullImage(entry)
+        val result = loadFullImage(entry)
+        if (result == null) fullImageFailed = true
+        value = result
     }
     val placeholder by produceState<Bitmap?>(
         initialValue = null,
@@ -311,11 +316,13 @@ private fun ViewerPage(
                     alpha = 0.5f,
                 )
             }
-            CircularProgressIndicator(
-                modifier = Modifier.size(36.dp),
-                color = Color.White,
-                strokeWidth = 2.dp,
-            )
+            if (!fullImageFailed) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(36.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp,
+                )
+            }
         }
     }
 }

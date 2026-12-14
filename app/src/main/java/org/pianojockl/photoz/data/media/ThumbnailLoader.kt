@@ -11,6 +11,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import org.pianojockl.photoz.data.offline.OfflineFiles
 import org.pianojockl.photoz.data.smb.SmbClientProvider
 import org.pianojockl.photoz.data.smb.SmbConnection
 import org.pianojockl.photoz.data.smb.SmbEntry
@@ -29,6 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
 class ThumbnailLoader(
     context: Context,
     private val clients: SmbClientProvider,
+    private val offlineFiles: OfflineFiles,
     private val connection: SmbConnection,
     private val shareId: String,
 ) {
@@ -63,6 +65,11 @@ class ThumbnailLoader(
     }
 
     private suspend fun generate(entry: SmbEntry, file: File): Bitmap? {
+        // An offline original is the cheapest source of a preview.
+        offlineFiles.original(shareId, entry)?.let { offline ->
+            BitmapTools.decodeFileScaled(offline, MAX_EDGE)?.let { return save(file, it) }
+        }
+
         val session = clients.session(connection)
         val head = runCatching { session.readRange(entry.path, 0, HEAD_BYTES) }.getOrNull()
         val orientation = BitmapTools.orientationOf(head)

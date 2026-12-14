@@ -1,11 +1,14 @@
 package org.pianojockl.photoz.ui
 
+import android.util.Base64
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -16,6 +19,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import org.pianojockl.photoz.AppContainer
+import org.pianojockl.photoz.R
+import org.pianojockl.photoz.data.smb.SmbPath
+import org.pianojockl.photoz.ui.browser.BrowserEvent
 import org.pianojockl.photoz.ui.browser.BrowserScreen
 import org.pianojockl.photoz.ui.browser.BrowserViewModel
 import org.pianojockl.photoz.ui.shares.ShareEditScreen
@@ -35,36 +41,69 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
         composable(ROUTE_SHARES) {
             val factory = remember(container) {
                 viewModelFactory {
-                    initializer { SharesViewModel(container.settings) }
+                    initializer { SharesViewModel(container) }
                 }
             }
             val viewModel: SharesViewModel = viewModel(factory = factory)
             val profiles by viewModel.profiles.collectAsStateWithLifecycle()
+            val workspaces by viewModel.workspaces.collectAsStateWithLifecycle()
 
             SharesScreen(
                 profiles = profiles,
+                workspaces = workspaces,
                 onOpen = { profile -> navController.navigate("browse/${profile.id}") },
+                onOpenWorkspace = { workspace ->
+                    navController.navigate(
+                        "browse/${workspace.shareId}?$ARG_PATH=${encodePath(workspace.path)}",
+                    )
+                },
                 onAdd = { navController.navigate(ROUTE_EDIT) },
                 onEdit = { profile -> navController.navigate("edit/${profile.id}") },
-                onDelete = { profile -> viewModel.delete(profile.id) },
+                onDelete = { profile -> viewModel.deleteShare(profile.id) },
+                onUnpin = { workspace -> viewModel.unpin(workspace.shareId, workspace.path) },
             )
         }
 
         composable(
             route = ROUTE_BROWSE,
-            arguments = listOf(navArgument(ARG_SHARE_ID) { type = NavType.StringType }),
+            arguments = listOf(
+                navArgument(ARG_SHARE_ID) { type = NavType.StringType },
+                navArgument(ARG_PATH) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                },
+            ),
         ) { entry ->
             val shareId = entry.arguments?.getString(ARG_SHARE_ID).orEmpty()
-            val factory = remember(container, shareId) {
+            val initialPath = decodePath(entry.arguments?.getString(ARG_PATH))
+            val factory = remember(container, shareId, initialPath) {
                 viewModelFactory {
                     initializer {
-                        BrowserViewModel(container = container, shareId = shareId)
+                        BrowserViewModel(
+                            container = container,
+                            shareId = shareId,
+                            initialPath = initialPath,
+                        )
                     }
                 }
             }
             val viewModel: BrowserViewModel = viewModel(factory = factory)
             val state by viewModel.state.collectAsStateWithLifecycle()
             val viewerIndex by viewModel.viewerIndex.collectAsStateWithLifecycle()
+            val context = LocalContext.current
+
+            LaunchedEffect(viewModel) {
+                viewModel.events.collect { event ->
+                    when (event) {
+                        BrowserEvent.PinLimitReached -> Toast.makeText(
+                            context,
+                            R.string.pin_limit,
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+            }
 
             BackHandler(enabled = viewerIndex != null || state.canGoUp) {
                 if (viewerIndex != null) viewModel.closeViewer() else viewModel.up()
@@ -91,6 +130,11 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onGroupChange = viewModel::setGroupBy,
                 onIndexFolder = viewModel::indexFolder,
                 onCancelIndex = viewModel::cancelIndex,
+                onFilterChange = viewModel::setFilter,
+                onTogglePin = viewModel::togglePin,
+                onOfflineStart = viewModel::startOffline,
+                onOfflineCancel = viewModel::cancelOffline,
+                onOfflineRemove = viewModel::removeOffline,
             )
         }
 
@@ -144,10 +188,27 @@ private fun ShareEditRoute(
     )
 }
 
+private fun encodePath(path: String): String = Base64.encodeToString(
+    path.toByteArray(Charsets.UTF_8),
+    Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+)
+
+private fun decodePath(token: String?): SmbPath {
+    if (token.isNullOrBlank()) return SmbPath.Root
+    return runCatching {
+        val bytes = Base64.decode(
+            token,
+            Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING,
+        )
+        SmbPath.parse(String(bytes, Charsets.UTF_8))
+    }.getOrDefault(SmbPath.Root)
+}
+
 private const val ARG_SHARE_ID = "shareId"
 private const val ARG_PROFILE_ID = "profileId"
+private const val ARG_PATH = "path"
 
 private const val ROUTE_SHARES = "shares"
-private const val ROUTE_BROWSE = "browse/{$ARG_SHARE_ID}"
+private const val ROUTE_BROWSE = "browse/{$ARG_SHARE_ID}?$ARG_PATH={$ARG_PATH}"
 private const val ROUTE_EDIT = "edit"
 private const val ROUTE_EDIT_EXISTING = "edit/{$ARG_PROFILE_ID}"

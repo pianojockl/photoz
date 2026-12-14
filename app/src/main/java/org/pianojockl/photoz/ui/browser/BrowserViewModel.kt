@@ -9,18 +9,22 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.pianojockl.photoz.AppContainer
+import org.pianojockl.photoz.data.db.OfflineFolderEntity
 import org.pianojockl.photoz.data.db.PhotoExifEntity
 import org.pianojockl.photoz.data.db.PhotoState
 import org.pianojockl.photoz.data.db.Rating
@@ -28,7 +32,11 @@ import org.pianojockl.photoz.data.media.ExifLoader
 import org.pianojockl.photoz.data.media.FullImageLoader
 import org.pianojockl.photoz.data.media.PhotoExif
 import org.pianojockl.photoz.data.media.ThumbnailLoader
+import org.pianojockl.photoz.data.offline.OfflineMode
+import org.pianojockl.photoz.data.offline.OfflineState
+import org.pianojockl.photoz.data.repo.toExifEntity
 import org.pianojockl.photoz.data.settings.GroupBy
+import org.pianojockl.photoz.data.settings.PhotoFilter
 import org.pianojockl.photoz.data.settings.ShareProfile
 import org.pianojockl.photoz.data.settings.SortOrder
 import org.pianojockl.photoz.data.smb.SmbConnection
@@ -47,6 +55,10 @@ data class IndexState(
     val complete: Boolean get() = total > 0 && done >= total
 }
 
+sealed interface BrowserEvent {
+    data object PinLimitReached : BrowserEvent
+}
+
 data class BrowserState(
     val path: SmbPath = SmbPath.Root,
     val stack: List<SmbPath> = listOf(SmbPath.Root),
@@ -57,23 +69,29 @@ data class BrowserState(
     val reviews: Map<String, PhotoState> = emptyMap(),
     val exif: Map<String, PhotoExifEntity> = emptyMap(),
     val groupBy: GroupBy = GroupBy.NONE,
+    val filter: PhotoFilter = PhotoFilter.ALL,
     val index: IndexState = IndexState(),
+    val offline: OfflineFolderEntity? = null,
+    val pinnedPaths: Set<String> = emptySet(),
     val sortOrder: SortOrder = SortOrder.NAME_ASC,
     val error: String? = null,
 ) {
     val canGoUp: Boolean get() = stack.size > 1
+    val isPinned: Boolean get() = path.value in pinnedPaths
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BrowserViewModel(
     private val container: AppContainer,
     private val shareId: String,
+    initialPath: SmbPath = SmbPath.Root,
 ) : ViewModel() {
 
     private val settings = container.settings
     private val clients = container.smbClients
 
-    private val stack = MutableStateFlow(listOf(SmbPath.Root))
+    private val initialStack = initialPath.walk().toList().asReversed()
+    private val stack = MutableStateFlow(initialStack)
     private val refreshTick = MutableStateFlow(0)
     private val indexState = MutableStateFlow(IndexState())
 
@@ -97,6 +115,9 @@ class BrowserViewModel(
     private val _viewerIndex = MutableStateFlow<Int?>(null)
     val viewerIndex: StateFlow<Int?> = _viewerIndex.asStateFlow()
 
+    private val _events = MutableSharedFlow<BrowserEvent>(extraBufferCapacity = 1)
+    val events: SharedFlow<BrowserEvent> = _events
+
     private val folderStates = stack.flatMapLatest { paths ->
         container.photos.observeFolder(shareId, paths.last().value)
     }
@@ -105,8 +126,16 @@ class BrowserViewModel(
         container.exifIndex.observeFolder(shareId, paths.last().value)
     }
 
-    // Network listings and local state are kept separate so rating, viewing or
-    // indexing never triggers an SMB directory listing.
+    private val offlineState = stack.flatMapLatest { paths ->
+        container.workspaces.observeOffline(shareId, paths.last().value)
+    }
+
+    private val pinnedPaths = container.workspaces.observePinned().map { pinned ->
+        pinned.filter { it.shareId == shareId }.mapTo(HashSet()) { it.path }
+    }
+
+    // Network listings and local state are kept separate so rating, viewing,
+    // filtering or indexing never triggers an SMB directory listing.
     private val listing: Flow<BrowserState> = combine(
         settings.profiles,
         settings.sortOrder,
@@ -122,23 +151,36 @@ class BrowserViewModel(
         flow { emit(load(request)) }
     }
 
-    val state: StateFlow<BrowserState> = combine(
+    private val base: Flow<BrowserState> = combine(
         listing,
         folderStates,
         exifStates,
         settings.groupBy,
-        indexState,
-    ) { browser, reviews, exif, groupBy, index ->
+        settings.photoFilter,
+    ) { browser, reviews, exif, groupBy, filter ->
         browser.copy(
             reviews = reviews,
             exif = exif,
             groupBy = groupBy,
+            filter = filter,
+        )
+    }
+
+    val state: StateFlow<BrowserState> = combine(
+        base,
+        indexState,
+        offlineState,
+        pinnedPaths,
+    ) { browser, index, offline, pinned ->
+        browser.copy(
             index = index,
+            offline = offline,
+            pinnedPaths = pinned,
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = BrowserState(),
+        initialValue = BrowserState(path = initialPath, stack = initialStack),
     )
 
     /** Loads (or reuses) the cached preview for one photo. */
@@ -167,6 +209,52 @@ class BrowserViewModel(
         }
     }
 
+    fun setFilter(filter: PhotoFilter) {
+        viewModelScope.launch {
+            settings.setPhotoFilter(filter)
+        }
+    }
+
+    fun togglePin() {
+        val browser = state.value
+        val path = browser.path
+        viewModelScope.launch {
+            if (browser.isPinned) {
+                container.workspaces.unpin(shareId, path.value)
+            } else if (container.workspaces.pinnedCount() >= MAX_PINNED) {
+                _events.tryEmit(BrowserEvent.PinLimitReached)
+            } else {
+                val label = path.name.ifEmpty { profile?.displayLabel ?: "Folder" }
+                container.workspaces.pin(shareId, path.value, label)
+            }
+        }
+    }
+
+    fun startOffline(mode: OfflineMode) {
+        val folder = state.value.path.value
+        viewModelScope.launch {
+            container.workspaces.markOffline(shareId, folder, mode, OfflineState.QUEUED)
+        }
+        container.enqueueOffline(shareId, folder, mode)
+    }
+
+    fun cancelOffline() {
+        val folder = state.value.path.value
+        container.cancelOffline(shareId, folder)
+        viewModelScope.launch {
+            container.workspaces.markCancelled(shareId, folder)
+        }
+    }
+
+    fun removeOffline() {
+        val folder = state.value.path.value
+        container.cancelOffline(shareId, folder)
+        viewModelScope.launch {
+            container.offlineFiles.deleteFolder(shareId, folder)
+            container.workspaces.deleteOffline(shareId, folder)
+        }
+    }
+
     fun setGroupBy(groupBy: GroupBy) {
         viewModelScope.launch {
             settings.setGroupBy(groupBy)
@@ -189,7 +277,7 @@ class BrowserViewModel(
             val folder = browser.path.value
             indexState.value = IndexState(folder = folder, running = true, total = photos.size)
             try {
-                val exifLoader = container.exif(connection)
+                val currentExifLoader = container.exif(shareId, connection)
                 val existing = container.exifIndex.findFolder(shareId, folder)
                 var done = 0
                 val batch = ArrayList<PhotoExifEntity>(BATCH_SIZE)
@@ -208,7 +296,7 @@ class BrowserViewModel(
                         continue
                     }
 
-                    val exif = runCatching { exifLoader.load(entry) }.getOrNull()
+                    val exif = runCatching { currentExifLoader.load(entry) }.getOrNull()
                     batch += entry.toExifEntity(shareId, exif)
                     done++
                     if (batch.size >= BATCH_SIZE) {
@@ -251,9 +339,8 @@ class BrowserViewModel(
         _viewerIndex.value = null
     }
 
-    fun setViewerPage(index: Int) {
+    fun setViewerPage(index: Int, entry: SmbEntry) {
         _viewerIndex.value = index
-        val entry = state.value.photos.getOrNull(index) ?: return
         viewModelScope.launch {
             container.photos.markViewed(shareId, entry)
         }
@@ -347,7 +434,7 @@ class BrowserViewModel(
         return container.thumbnails(shareId, connection).also {
             loader = it
             fullLoader = container.fullImages(shareId, connection)
-            exifLoader = container.exif(connection)
+            exifLoader = container.exif(shareId, connection)
             loaderConnection = connection
         }
     }
@@ -365,25 +452,6 @@ class BrowserViewModel(
         return entries.sortedWith(comparator)
     }
 
-    private fun SmbEntry.toExifEntity(shareId: String, exif: PhotoExif?): PhotoExifEntity =
-        PhotoExifEntity(
-            shareId = shareId,
-            path = path.value,
-            folder = path.parent()?.value ?: "/",
-            sizeBytes = sizeBytes,
-            modifiedAt = modifiedAt,
-            iso = exif?.isoValue,
-            aperture = exif?.apertureValue,
-            shutter = exif?.shutterSeconds,
-            focalLength = exif?.focalLengthMm,
-            lens = exif?.lens?.takeIf { it.isNotBlank() },
-            takenAt = exif?.takenAt,
-            camera = exif?.model ?: exif?.make,
-            afType = exif?.afType,
-            gps = exif?.hasGps == true,
-            indexedAt = System.currentTimeMillis(),
-        )
-
     private data class Request(
         val profile: ShareProfile?,
         val sortOrder: SortOrder,
@@ -393,5 +461,6 @@ class BrowserViewModel(
     private companion object {
         const val BATCH_SIZE = 8
         const val PROGRESS_STEP = 4
+        const val MAX_PINNED = 5
     }
 }

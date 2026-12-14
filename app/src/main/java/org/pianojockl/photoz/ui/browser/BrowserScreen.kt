@@ -36,10 +36,15 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -80,16 +85,21 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.pianojockl.photoz.R
 import kotlinx.coroutines.launch
+import org.pianojockl.photoz.data.db.OfflineFolderEntity
 import org.pianojockl.photoz.data.db.PhotoExifEntity
 import org.pianojockl.photoz.data.db.PhotoState
 import org.pianojockl.photoz.data.db.Rating
 import org.pianojockl.photoz.data.db.ReviewStatus
 import org.pianojockl.photoz.data.media.PhotoExif
 import org.pianojockl.photoz.data.settings.GroupBy
+import org.pianojockl.photoz.data.offline.OfflineMode
+import org.pianojockl.photoz.data.offline.OfflineState
+import org.pianojockl.photoz.data.settings.PhotoFilter
 import org.pianojockl.photoz.data.settings.SortOrder
 import org.pianojockl.photoz.data.smb.SmbEntry
 import org.pianojockl.photoz.data.smb.SmbPath
 import org.pianojockl.photoz.ui.formatDate
+import org.pianojockl.photoz.ui.formatSize
 import org.pianojockl.photoz.ui.viewer.PhotoViewer
 import org.pianojockl.photoz.ui.theme.PhotozTheme
 import java.io.File
@@ -117,15 +127,25 @@ fun BrowserScreen(
     loadExif: suspend (SmbEntry) -> PhotoExif?,
     onOpenViewer: (Int) -> Unit,
     onCloseViewer: () -> Unit,
-    onViewerPageChange: (Int) -> Unit,
+    onViewerPageChange: (Int, SmbEntry) -> Unit,
     onRate: (SmbEntry, Rating) -> Unit,
     onShare: suspend (SmbEntry) -> File?,
     onShared: (SmbEntry) -> Unit,
     onGroupChange: (GroupBy) -> Unit,
     onIndexFolder: () -> Unit,
     onCancelIndex: () -> Unit,
+    onFilterChange: (PhotoFilter) -> Unit,
+    onTogglePin: () -> Unit,
+    onOfflineStart: (OfflineMode) -> Unit,
+    onOfflineCancel: () -> Unit,
+    onOfflineRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val visiblePhotos = remember(state.photos, state.reviews, state.filter) {
+        state.photos.filter { state.filter.matches(state.reviews[it.path.value]) }
+    }
+    var offlineDialog by remember { mutableStateOf(false) }
+
     Box(modifier = modifier.fillMaxSize()) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -153,14 +173,15 @@ fun BrowserScreen(
                     }
                 },
                 actions = {
+                    FilterMenu(current = state.filter, onSelect = onFilterChange)
                     GroupMenu(current = state.groupBy, onSelect = onGroupChange)
                     SortMenu(current = state.sortOrder, onSelect = onSortChange)
-                    IconButton(onClick = onRefresh) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = stringResource(R.string.action_refresh),
-                        )
-                    }
+                    MoreMenu(
+                        isPinned = state.isPinned,
+                        onRefresh = onRefresh,
+                        onTogglePin = onTogglePin,
+                        onOffline = { offlineDialog = true },
+                    )
                 },
             )
         },
@@ -177,13 +198,18 @@ fun BrowserScreen(
                     onRetry = onRefresh,
                     onBack = onBackToShares,
                 )
+                state.photos.isNotEmpty() && visiblePhotos.isEmpty() && state.folders.isEmpty() -> FilterEmptyState(
+                    onShowAll = { onFilterChange(PhotoFilter.ALL) },
+                )
                 else -> ContentGrid(
                     state = state,
+                    photos = visiblePhotos,
                     onOpen = onOpen,
                     onJump = onJump,
                     onOpenViewer = onOpenViewer,
                     onIndexFolder = onIndexFolder,
                     onCancelIndex = onCancelIndex,
+                    onOfflineCancel = onOfflineCancel,
                     loadThumbnail = loadThumbnail,
                 )
             }
@@ -191,9 +217,9 @@ fun BrowserScreen(
     }
 
     val index = viewerIndex
-    if (index != null && state.photos.isNotEmpty()) {
+    if (index != null && visiblePhotos.isNotEmpty()) {
         PhotoViewer(
-            photos = state.photos,
+            photos = visiblePhotos,
             initialIndex = index,
             reviews = state.reviews,
             onClose = onCloseViewer,
@@ -206,6 +232,258 @@ fun BrowserScreen(
             loadFullImage = loadFullImage,
         )
     }
+
+    if (offlineDialog) {
+        OfflineDialog(
+            offline = state.offline,
+            onStart = onOfflineStart,
+            onCancel = onOfflineCancel,
+            onRemove = onOfflineRemove,
+            onDismiss = { offlineDialog = false },
+        )
+    }
+    }
+}
+
+@Composable
+private fun FilterMenu(current: PhotoFilter, onSelect: (PhotoFilter) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                imageVector = Icons.Default.FilterList,
+                contentDescription = stringResource(R.string.filter_by),
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            PhotoFilter.entries.forEach { filter ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(filter.labelRes())) },
+                    leadingIcon = {
+                        if (filter == current) {
+                            Icon(Icons.Default.Check, contentDescription = null)
+                        } else {
+                            Spacer(Modifier.size(24.dp))
+                        }
+                    },
+                    onClick = {
+                        expanded = false
+                        onSelect(filter)
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun PhotoFilter.labelRes(): Int = when (this) {
+    PhotoFilter.ALL -> R.string.filter_all
+    PhotoFilter.UNSEEN -> R.string.filter_unseen
+    PhotoFilter.SEEN -> R.string.filter_seen
+    PhotoFilter.KEEPERS -> R.string.filter_keepers
+    PhotoFilter.REJECTS -> R.string.filter_rejects
+}
+
+private fun PhotoFilter.matches(review: PhotoState?): Boolean {
+    val status = review?.status ?: ReviewStatus.NEW
+    val rating = review?.rating ?: Rating.NONE
+    return when (this) {
+        PhotoFilter.ALL -> true
+        PhotoFilter.UNSEEN -> status == ReviewStatus.NEW
+        PhotoFilter.SEEN -> status != ReviewStatus.NEW
+        PhotoFilter.KEEPERS -> rating == Rating.KEEPER
+        PhotoFilter.REJECTS -> rating == Rating.REJECT
+    }
+}
+
+@Composable
+private fun MoreMenu(
+    isPinned: Boolean,
+    onRefresh: () -> Unit,
+    onTogglePin: () -> Unit,
+    onOffline: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                imageVector = Icons.Default.MoreVert,
+                contentDescription = stringResource(R.string.more),
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.action_refresh)) },
+                leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onRefresh()
+                },
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(stringResource(if (isPinned) R.string.unpin_folder else R.string.pin_folder))
+                },
+                leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onTogglePin()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.offline_title)) },
+                leadingIcon = { Icon(Icons.Default.Download, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onOffline()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun OfflineBanner(offline: OfflineFolderEntity, onCancel: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = stringResource(R.string.offline_progress, offline.done, offline.total),
+                style = MaterialTheme.typography.labelLarge,
+            )
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(
+                progress = {
+                    if (offline.total > 0) offline.done.toFloat() / offline.total else 0f
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            TextButton(
+                onClick = onCancel,
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                Text(stringResource(R.string.offline_cancel))
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfflineDialog(
+    offline: OfflineFolderEntity?,
+    onStart: (OfflineMode) -> Unit,
+    onCancel: () -> Unit,
+    onRemove: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val state = offline?.state
+    val done = offline?.done ?: 0
+    val total = offline?.total ?: 0
+    val mode = offline?.mode ?: OfflineMode.PREVIEWS
+    val bytes = offline?.bytes ?: 0L
+    val error = offline?.error
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.offline_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                when (state) {
+                    OfflineState.QUEUED, OfflineState.RUNNING -> {
+                        Text(
+                            text = stringResource(R.string.offline_progress, done, total),
+                            style = MaterialTheme.typography.labelLarge,
+                        )
+                        LinearProgressIndicator(
+                            progress = { if (total > 0) done.toFloat() / total else 0f },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        TextButton(onClick = onCancel) {
+                            Text(stringResource(R.string.offline_cancel))
+                        }
+                    }
+
+                    OfflineState.DONE -> {
+                        Text(
+                            text = if (mode == OfflineMode.ORIGINALS) {
+                                stringResource(R.string.offline_done_originals, done, formatSize(bytes))
+                            } else {
+                                stringResource(R.string.offline_done_previews, done)
+                            },
+                        )
+                        TextButton(onClick = onRemove) {
+                            Text(stringResource(R.string.offline_remove))
+                        }
+                    }
+
+                    else -> {
+                        Text(stringResource(R.string.offline_intro))
+                        if (state == OfflineState.FAILED) {
+                            Text(
+                                text = error ?: stringResource(R.string.offline_failed),
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        Button(
+                            onClick = { onStart(OfflineMode.PREVIEWS) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.offline_previews))
+                        }
+                        OutlinedButton(
+                            onClick = { onStart(OfflineMode.ORIGINALS) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(stringResource(R.string.offline_originals))
+                        }
+                        Text(
+                            text = stringResource(R.string.offline_originals_warning),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_close))
+            }
+        },
+    )
+}
+
+@Composable
+private fun FilterEmptyState(onShowAll: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Default.FilterList,
+            contentDescription = null,
+            modifier = Modifier.size(56.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.filter_empty),
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onShowAll) {
+            Text(stringResource(R.string.filter_show_all))
+        }
     }
 }
 
@@ -253,31 +531,40 @@ private fun SortOrder.labelRes(): Int = when (this) {
 @Composable
 private fun ContentGrid(
     state: BrowserState,
+    photos: List<SmbEntry>,
     onOpen: (SmbPath) -> Unit,
     onJump: (Int) -> Unit,
     onOpenViewer: (Int) -> Unit,
     onIndexFolder: () -> Unit,
     onCancelIndex: () -> Unit,
+    onOfflineCancel: () -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
 ) {
     val gridState = rememberLazyGridState()
     val savedPositions = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
     var currentPath by remember { mutableStateOf(state.path.value) }
     val prefetchedThrough = remember(state.path.value) { intArrayOf(-1) }
+    val offline = state.offline
+    val showOfflineBanner = offline != null &&
+        (offline.state == OfflineState.QUEUED || offline.state == OfflineState.RUNNING)
+    val showIndexBanner = state.index.folder == state.path.value &&
+        (state.index.running || (state.groupBy != GroupBy.NONE && !state.index.complete))
 
     // Prefetch thumbnails for the rows just below the viewport.
-    LaunchedEffect(state.path.value, state.photos) {
-        if (state.photos.isEmpty()) return@LaunchedEffect
-        val photoStart = 2 + state.folders.size
+    LaunchedEffect(state.path.value, photos) {
+        if (photos.isEmpty()) return@LaunchedEffect
+        val photoStart = 2 + state.folders.size +
+            (if (showOfflineBanner) 1 else 0) +
+            (if (showIndexBanner) 1 else 0)
         snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
             .collect { lastVisible ->
                 val lastPhoto = lastVisible - photoStart
                 if (lastPhoto < 0) return@collect
                 if (lastPhoto + PREFETCH_TRIGGER <= prefetchedThrough[0]) return@collect
-                val through = minOf(lastPhoto + PREFETCH_AHEAD, state.photos.lastIndex)
+                val through = minOf(lastPhoto + PREFETCH_AHEAD, photos.lastIndex)
                 prefetchedThrough[0] = through
                 for (position in (lastPhoto + 1)..through) {
-                    launch { runCatching { loadThumbnail(state.photos[position]) } }
+                    launch { runCatching { loadThumbnail(photos[position]) } }
                 }
             }
     }
@@ -313,11 +600,11 @@ private fun ContentGrid(
         state.index.complete &&
         state.index.folder == state.path.value
     val unknownLabel = stringResource(R.string.group_unknown)
-    val groups = remember(state.photos, state.exif, state.groupBy, unknownLabel) {
-        groupPhotos(state.photos, state.exif, state.groupBy, unknownLabel)
+    val groups = remember(photos, state.exif, state.groupBy, unknownLabel) {
+        groupPhotos(photos, state.exif, state.groupBy, unknownLabel)
     }
-    val indexByPath = remember(state.photos) {
-        state.photos.withIndex().associate { it.value.path.value to it.index }
+    val indexByPath = remember(photos) {
+        photos.withIndex().associate { it.value.path.value to it.index }
     }
 
     LazyVerticalGrid(
@@ -340,14 +627,18 @@ private fun ContentGrid(
             FolderRow(folder = folder, onClick = { openFolder(folder.path) })
         }
 
-        if (state.photos.isNotEmpty()) {
+        if (photos.isNotEmpty()) {
             val reviewed = state.photos.count { photo ->
                 (state.reviews[photo.path.value]?.status ?: ReviewStatus.NEW) != ReviewStatus.NEW
             }
 
-            if (state.index.folder == state.path.value &&
-                (state.index.running || (state.groupBy != GroupBy.NONE && !state.index.complete))
-            ) {
+            if (offline != null && showOfflineBanner) {
+                item(key = "offline-banner", span = { GridItemSpan(maxLineSpan) }) {
+                    OfflineBanner(offline = offline, onCancel = onOfflineCancel)
+                }
+            }
+
+            if (showIndexBanner) {
                 item(key = "index-banner", span = { GridItemSpan(maxLineSpan) }) {
                     IndexBanner(
                         index = state.index,
@@ -359,14 +650,13 @@ private fun ContentGrid(
 
             item(key = "photos-header", span = { GridItemSpan(maxLineSpan) }) {
                 Text(
-                    text = if (reviewed == 0) {
-                        pluralStringResource(
-                            R.plurals.browser_photos,
-                            state.photos.size,
-                            state.photos.size,
-                        )
-                    } else {
-                        stringResource(R.string.browser_reviewed, reviewed, state.photos.size)
+                    text = when {
+                        state.filter != PhotoFilter.ALL ->
+                            stringResource(R.string.filter_showing, photos.size, state.photos.size)
+                        reviewed == 0 ->
+                            pluralStringResource(R.plurals.browser_photos, photos.size, photos.size)
+                        else ->
+                            stringResource(R.string.browser_reviewed, reviewed, state.photos.size)
                     },
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -393,7 +683,7 @@ private fun ContentGrid(
                 }
             } else {
                 itemsIndexed(
-                    items = state.photos,
+                    items = photos,
                     key = { _, photo -> "photo:${photo.path.value}" },
                 ) { index, photo ->
                     PhotoCell(
@@ -406,7 +696,7 @@ private fun ContentGrid(
             }
         }
 
-        if (state.folders.isEmpty() && state.photos.isEmpty()) {
+        if (state.folders.isEmpty() && photos.isEmpty()) {
             item(key = "empty", span = { GridItemSpan(maxLineSpan) }) {
                 EmptyFolder()
             }
@@ -827,13 +1117,18 @@ private fun BrowserScreenPreview() {
             loadExif = { null },
             onOpenViewer = {},
             onCloseViewer = {},
-            onViewerPageChange = {},
+            onViewerPageChange = { _, _ -> },
             onRate = { _, _ -> },
             onShare = { null },
             onShared = {},
             onGroupChange = {},
             onIndexFolder = {},
             onCancelIndex = {},
+            onFilterChange = {},
+            onTogglePin = {},
+            onOfflineStart = {},
+            onOfflineCancel = {},
+            onOfflineRemove = {},
         )
     }
 }

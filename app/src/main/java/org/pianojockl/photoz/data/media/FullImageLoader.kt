@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import org.pianojockl.photoz.data.offline.OfflineFiles
 import org.pianojockl.photoz.data.smb.SmbClientProvider
 import org.pianojockl.photoz.data.smb.SmbConnection
 import org.pianojockl.photoz.data.smb.SmbEntry
@@ -26,6 +27,7 @@ import java.util.concurrent.ConcurrentHashMap
 class FullImageLoader(
     context: Context,
     private val clients: SmbClientProvider,
+    private val offlineFiles: OfflineFiles,
     private val connection: SmbConnection,
     private val shareId: String,
 ) {
@@ -60,6 +62,14 @@ class FullImageLoader(
     }
 
     private suspend fun generate(entry: SmbEntry, file: File): Bitmap? {
+        offlineFiles.original(shareId, entry)?.let { offline ->
+            val bitmap = BitmapTools.decodeFileScaled(offline, MAX_EDGE)
+            if (bitmap != null) {
+                save(file, bitmap)
+                return bitmap
+            }
+        }
+
         val session = clients.session(connection)
         val bytes = runCatching { session.readAll(entry.path, MAX_BYTES) }.getOrNull() ?: return null
         val orientation = BitmapTools.orientationOf(bytes)

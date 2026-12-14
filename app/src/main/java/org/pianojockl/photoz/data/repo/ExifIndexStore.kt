@@ -4,6 +4,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.pianojockl.photoz.data.db.PhotoExifDao
 import org.pianojockl.photoz.data.db.PhotoExifEntity
+import org.pianojockl.photoz.data.media.PhotoExif
+import org.pianojockl.photoz.data.smb.SmbEntry
 
 /** Stores the EXIF index used to group a folder's photos. */
 class ExifIndexStore(private val dao: PhotoExifDao) {
@@ -27,3 +29,21 @@ class ExifIndexStore(private val dao: PhotoExifDao) {
         dao.clearFolder(shareId, folder)
     }
 }
+
+fun SmbEntry.toExifEntity(shareId: String, exif: PhotoExif?): PhotoExifEntity = PhotoExifEntity(
+    shareId = shareId,
+    path = path.value,
+    folder = path.parent()?.value ?: "/",
+    sizeBytes = sizeBytes,
+    modifiedAt = modifiedAt,
+    iso = exif?.isoValue,
+    aperture = exif?.apertureValue,
+    shutter = exif?.shutterSeconds,
+    focalLength = exif?.focalLengthMm,
+    lens = exif?.lens?.takeIf { it.isNotBlank() },
+    takenAt = exif?.takenAt,
+    camera = exif?.model ?: exif?.make,
+    afType = exif?.afType,
+    gps = exif?.hasGps == true,
+    indexedAt = System.currentTimeMillis(),
+)
