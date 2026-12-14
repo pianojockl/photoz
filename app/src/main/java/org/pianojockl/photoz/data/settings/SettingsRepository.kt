@@ -36,6 +36,14 @@ class SettingsRepository(context: Context) {
         PhotoFilter.fromStorage(prefs[KEY_PHOTO_FILTER])
     }
 
+    val gridColumns: Flow<GridColumns> = store.data.map { prefs ->
+        GridColumns.fromStorage(prefs[KEY_GRID_COLUMNS])
+    }
+
+    val thumbnailShape: Flow<ThumbnailShape> = store.data.map { prefs ->
+        ThumbnailShape.fromStorage(prefs[KEY_THUMBNAIL_SHAPE])
+    }
+
     suspend fun profile(id: String): ShareProfile? =
         profiles.first().firstOrNull { it.id == id }
 
@@ -67,6 +75,18 @@ class SettingsRepository(context: Context) {
     suspend fun setPhotoFilter(filter: PhotoFilter) {
         store.edit { prefs ->
             prefs[KEY_PHOTO_FILTER] = filter.name
+        }
+    }
+
+    suspend fun setGridColumns(columns: GridColumns) {
+        store.edit { prefs ->
+            prefs[KEY_GRID_COLUMNS] = columns.name
+        }
+    }
+
+    suspend fun setThumbnailShape(shape: ThumbnailShape) {
+        store.edit { prefs ->
+            prefs[KEY_THUMBNAIL_SHAPE] = shape.name
         }
     }
 
@@ -162,6 +182,8 @@ class SettingsRepository(context: Context) {
         val KEY_SORT_ORDER = stringPreferencesKey("sortOrder")
         val KEY_GROUP_BY = stringPreferencesKey("groupBy")
         val KEY_PHOTO_FILTER = stringPreferencesKey("photoFilter")
+        val KEY_GRID_COLUMNS = stringPreferencesKey("gridColumns")
+        val KEY_THUMBNAIL_SHAPE = stringPreferencesKey("thumbnailShape")
 
         val KEY_LEGACY_HOST = stringPreferencesKey("host")
         val KEY_LEGACY_SHARE = stringPreferencesKey("share")

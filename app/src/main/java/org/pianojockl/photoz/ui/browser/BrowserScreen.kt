@@ -1,10 +1,13 @@
-@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 
 package org.pianojockl.photoz.ui.browser
 
 import android.graphics.Bitmap
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -33,13 +37,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Refresh
@@ -56,6 +65,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
@@ -91,11 +101,13 @@ import org.pianojockl.photoz.data.db.PhotoState
 import org.pianojockl.photoz.data.db.Rating
 import org.pianojockl.photoz.data.db.ReviewStatus
 import org.pianojockl.photoz.data.media.PhotoExif
+import org.pianojockl.photoz.data.settings.GridColumns
 import org.pianojockl.photoz.data.settings.GroupBy
 import org.pianojockl.photoz.data.offline.OfflineMode
 import org.pianojockl.photoz.data.offline.OfflineState
 import org.pianojockl.photoz.data.settings.PhotoFilter
 import org.pianojockl.photoz.data.settings.SortOrder
+import org.pianojockl.photoz.data.settings.ThumbnailShape
 import org.pianojockl.photoz.data.smb.SmbEntry
 import org.pianojockl.photoz.data.smb.SmbPath
 import org.pianojockl.photoz.ui.formatDate
@@ -116,6 +128,7 @@ private const val PREFETCH_TRIGGER = 4
 fun BrowserScreen(
     state: BrowserState,
     viewerIndex: Int?,
+    viewerPhotos: List<SmbEntry>,
     onOpen: (SmbPath) -> Unit,
     onUp: () -> Unit,
     onBackToShares: () -> Unit,
@@ -129,12 +142,16 @@ fun BrowserScreen(
     onCloseViewer: () -> Unit,
     onViewerPageChange: (Int, SmbEntry) -> Unit,
     onRate: (SmbEntry, Rating) -> Unit,
+    onRateAll: (List<SmbEntry>, Rating) -> Unit,
+    onMarkAllUnseen: (List<SmbEntry>) -> Unit,
     onShare: suspend (SmbEntry) -> File?,
     onShared: (SmbEntry) -> Unit,
     onGroupChange: (GroupBy) -> Unit,
     onIndexFolder: () -> Unit,
     onCancelIndex: () -> Unit,
     onFilterChange: (PhotoFilter) -> Unit,
+    onColumnsChange: (GridColumns) -> Unit,
+    onThumbnailShapeChange: (ThumbnailShape) -> Unit,
     onTogglePin: () -> Unit,
     onOfflineStart: (OfflineMode) -> Unit,
     onOfflineCancel: () -> Unit,
@@ -142,14 +159,44 @@ fun BrowserScreen(
     modifier: Modifier = Modifier,
 ) {
     val visiblePhotos = remember(state.photos, state.reviews, state.filter) {
-        state.photos.filter { state.filter.matches(state.reviews[it.path.value]) }
+        state.visiblePhotos
     }
     var offlineDialog by remember { mutableStateOf(false) }
+    var gridDialog by remember { mutableStateOf(false) }
+    var selection by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val selecting = selection.isNotEmpty()
+
+    LaunchedEffect(state.path.value, state.filter) {
+        selection = emptySet()
+    }
+
+    val selectedPhotos = { visiblePhotos.filter { it.path.value in selection } }
+    val toggleSelection: (SmbEntry) -> Unit = { entry ->
+        val key = entry.path.value
+        selection = if (key in selection) selection - key else selection + key
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         topBar = {
+            if (selecting) {
+                SelectionTopBar(
+                    count = selection.size,
+                    allSelected = visiblePhotos.isNotEmpty() &&
+                        visiblePhotos.all { it.path.value in selection },
+                    onClose = { selection = emptySet() },
+                    onToggleAll = {
+                        selection = if (visiblePhotos.isNotEmpty() &&
+                            visiblePhotos.all { it.path.value in selection }
+                        ) {
+                            emptySet()
+                        } else {
+                            visiblePhotos.mapTo(HashSet()) { it.path.value }
+                        }
+                    },
+                )
+            } else {
             TopAppBar(
                 title = {
                     Text(
@@ -180,10 +227,26 @@ fun BrowserScreen(
                         isPinned = state.isPinned,
                         onRefresh = onRefresh,
                         onTogglePin = onTogglePin,
+                        onGrid = { gridDialog = true },
                         onOffline = { offlineDialog = true },
                     )
                 },
             )
+            }
+        },
+        bottomBar = {
+            if (selecting) {
+                SelectionActions(
+                    onRate = { rating ->
+                        onRateAll(selectedPhotos(), rating)
+                        selection = emptySet()
+                    },
+                    onUnseen = {
+                        onMarkAllUnseen(selectedPhotos())
+                        selection = emptySet()
+                    },
+                )
+            }
         },
     ) { innerPadding ->
         Box(
@@ -204,6 +267,8 @@ fun BrowserScreen(
                 else -> ContentGrid(
                     state = state,
                     photos = visiblePhotos,
+                    selection = selection,
+                    onToggleSelect = toggleSelection,
                     onOpen = onOpen,
                     onJump = onJump,
                     onOpenViewer = onOpenViewer,
@@ -217,9 +282,9 @@ fun BrowserScreen(
     }
 
     val index = viewerIndex
-    if (index != null && visiblePhotos.isNotEmpty()) {
+    if (index != null && viewerPhotos.isNotEmpty()) {
         PhotoViewer(
-            photos = visiblePhotos,
+            photos = viewerPhotos,
             initialIndex = index,
             reviews = state.reviews,
             onClose = onCloseViewer,
@@ -240,6 +305,16 @@ fun BrowserScreen(
             onCancel = onOfflineCancel,
             onRemove = onOfflineRemove,
             onDismiss = { offlineDialog = false },
+        )
+    }
+
+    if (gridDialog) {
+        GridDialog(
+            columns = state.columns,
+            shape = state.thumbnailShape,
+            onColumns = onColumnsChange,
+            onShape = onThumbnailShapeChange,
+            onDismiss = { gridDialog = false },
         )
     }
     }
@@ -284,23 +359,12 @@ private fun PhotoFilter.labelRes(): Int = when (this) {
     PhotoFilter.REJECTS -> R.string.filter_rejects
 }
 
-private fun PhotoFilter.matches(review: PhotoState?): Boolean {
-    val status = review?.status ?: ReviewStatus.NEW
-    val rating = review?.rating ?: Rating.NONE
-    return when (this) {
-        PhotoFilter.ALL -> true
-        PhotoFilter.UNSEEN -> status == ReviewStatus.NEW
-        PhotoFilter.SEEN -> status != ReviewStatus.NEW
-        PhotoFilter.KEEPERS -> rating == Rating.KEEPER
-        PhotoFilter.REJECTS -> rating == Rating.REJECT
-    }
-}
-
 @Composable
 private fun MoreMenu(
     isPinned: Boolean,
     onRefresh: () -> Unit,
     onTogglePin: () -> Unit,
+    onGrid: () -> Unit,
     onOffline: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -328,6 +392,14 @@ private fun MoreMenu(
                 onClick = {
                     expanded = false
                     onTogglePin()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.grid_layout)) },
+                leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onGrid()
                 },
             )
             DropdownMenuItem(
@@ -488,6 +560,175 @@ private fun FilterEmptyState(onShowAll: () -> Unit) {
 }
 
 @Composable
+private fun SelectionTopBar(
+    count: Int,
+    allSelected: Boolean,
+    onClose: () -> Unit,
+    onToggleAll: () -> Unit,
+) {
+    TopAppBar(
+        title = { Text(stringResource(R.string.selection_count, count)) },
+        navigationIcon = {
+            IconButton(onClick = onClose) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = stringResource(R.string.action_cancel),
+                )
+            }
+        },
+        actions = {
+            IconButton(onClick = onToggleAll) {
+                Icon(
+                    imageVector = if (allSelected) Icons.Default.Deselect else Icons.Default.SelectAll,
+                    contentDescription = stringResource(
+                        if (allSelected) R.string.deselect_all else R.string.select_all,
+                    ),
+                )
+            }
+        },
+    )
+}
+
+@Composable
+private fun SelectionActions(
+    onRate: (Rating) -> Unit,
+    onUnseen: () -> Unit,
+) {
+    Surface(tonalElevation = 3.dp) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SelectionAction(
+                icon = Icons.Default.Star,
+                label = stringResource(R.string.selection_keeper),
+                tint = KeeperBadgeColor,
+                onClick = { onRate(Rating.KEEPER) },
+            )
+            SelectionAction(
+                icon = Icons.Default.Block,
+                label = stringResource(R.string.selection_reject),
+                tint = RejectBadgeColor,
+                onClick = { onRate(Rating.REJECT) },
+            )
+            SelectionAction(
+                icon = Icons.Default.VisibilityOff,
+                label = stringResource(R.string.selection_unseen),
+                tint = MaterialTheme.colorScheme.onSurface,
+                onClick = onUnseen,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SelectionAction(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = tint)
+        Spacer(Modifier.height(2.dp))
+        Text(text = label, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun GridDialog(
+    columns: GridColumns,
+    shape: ThumbnailShape,
+    onColumns: (GridColumns) -> Unit,
+    onShape: (ThumbnailShape) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.grid_layout)) },
+        text = {
+            Column {
+                Text(
+                    text = stringResource(R.string.grid_columns),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                GridColumns.entries.forEach { option ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onColumns(option) }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = option == columns,
+                            onClick = { onColumns(option) },
+                        )
+                        Text(stringResource(option.labelRes()))
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = stringResource(R.string.thumb_shape),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                ThumbnailShape.entries.forEach { option ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onShape(option) }
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(
+                            selected = option == shape,
+                            onClick = { onShape(option) },
+                        )
+                        Text(stringResource(option.labelRes()))
+                    }
+                }
+                Text(
+                    text = stringResource(R.string.thumb_shape_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_close))
+            }
+        },
+    )
+}
+
+private fun GridColumns.labelRes(): Int = when (this) {
+    GridColumns.AUTO -> R.string.columns_auto
+    GridColumns.TWO -> R.string.columns_two
+    GridColumns.THREE -> R.string.columns_three
+    GridColumns.FOUR -> R.string.columns_four
+}
+
+private fun ThumbnailShape.labelRes(): Int = when (this) {
+    ThumbnailShape.SQUARE -> R.string.thumb_square
+    ThumbnailShape.PHOTO -> R.string.thumb_photo
+    ThumbnailShape.FIT -> R.string.thumb_fit
+}
+
+@Composable
 private fun SortMenu(current: SortOrder, onSelect: (SortOrder) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -532,6 +773,8 @@ private fun SortOrder.labelRes(): Int = when (this) {
 private fun ContentGrid(
     state: BrowserState,
     photos: List<SmbEntry>,
+    selection: Set<String>,
+    onToggleSelect: (SmbEntry) -> Unit,
     onOpen: (SmbPath) -> Unit,
     onJump: (Int) -> Unit,
     onOpenViewer: (Int) -> Unit,
@@ -544,6 +787,8 @@ private fun ContentGrid(
     val savedPositions = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
     var currentPath by remember { mutableStateOf(state.path.value) }
     val prefetchedThrough = remember(state.path.value) { intArrayOf(-1) }
+    val selecting = selection.isNotEmpty()
+    val showUnseen = state.filter == PhotoFilter.ALL
     val offline = state.offline
     val showOfflineBanner = offline != null &&
         (offline.state == OfflineState.QUEUED || offline.state == OfflineState.RUNNING)
@@ -609,7 +854,12 @@ private fun ContentGrid(
 
     LazyVerticalGrid(
         state = gridState,
-        columns = GridCells.Adaptive(minSize = 104.dp),
+        columns = when (state.columns) {
+            GridColumns.AUTO -> GridCells.Adaptive(minSize = 104.dp)
+            GridColumns.TWO -> GridCells.Fixed(2)
+            GridColumns.THREE -> GridCells.Fixed(3)
+            GridColumns.FOUR -> GridCells.Fixed(4)
+        },
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 4.dp, end = 4.dp, bottom = 24.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -673,10 +923,19 @@ private fun ContentGrid(
                         items = group.photos,
                         key = { _, photo -> "photo:${photo.path.value}" },
                     ) { _, photo ->
+                        val index = indexByPath[photo.path.value] ?: 0
                         PhotoCell(
                             entry = photo,
                             review = state.reviews[photo.path.value],
-                            onClick = { onOpenViewer(indexByPath[photo.path.value] ?: 0) },
+                            selected = photo.path.value in selection,
+                            selecting = selecting,
+                            unseen = showUnseen &&
+                                (state.reviews[photo.path.value]?.status ?: ReviewStatus.NEW) == ReviewStatus.NEW,
+                            shape = state.thumbnailShape,
+                            onClick = {
+                                if (selecting) onToggleSelect(photo) else onOpenViewer(index)
+                            },
+                            onLongClick = { onToggleSelect(photo) },
                             loadThumbnail = loadThumbnail,
                         )
                     }
@@ -689,7 +948,15 @@ private fun ContentGrid(
                     PhotoCell(
                         entry = photo,
                         review = state.reviews[photo.path.value],
-                        onClick = { onOpenViewer(index) },
+                        selected = photo.path.value in selection,
+                        selecting = selecting,
+                        unseen = showUnseen &&
+                            (state.reviews[photo.path.value]?.status ?: ReviewStatus.NEW) == ReviewStatus.NEW,
+                        shape = state.thumbnailShape,
+                        onClick = {
+                            if (selecting) onToggleSelect(photo) else onOpenViewer(index)
+                        },
+                        onLongClick = { onToggleSelect(photo) },
                         loadThumbnail = loadThumbnail,
                     )
                 }
@@ -774,7 +1041,12 @@ private fun FolderRow(folder: SmbEntry, onClick: () -> Unit) {
 private fun PhotoCell(
     entry: SmbEntry,
     review: PhotoState?,
+    selected: Boolean,
+    selecting: Boolean,
+    unseen: Boolean,
+    shape: ThumbnailShape,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
 ) {
     val thumbnail by produceState<Bitmap?>(
@@ -786,12 +1058,24 @@ private fun PhotoCell(
         value = loadThumbnail(entry)
     }
 
+    val cellShape = RoundedCornerShape(6.dp)
     Box(
         modifier = Modifier
-            .aspectRatio(1f)
-            .clip(RoundedCornerShape(6.dp))
+            .aspectRatio(if (shape == ThumbnailShape.PHOTO) 3f / 2f else 1f)
+            .clip(cellShape)
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .clickable(onClick = onClick),
+            .then(
+                if (unseen && !selected) {
+                    Modifier.border(
+                        2.dp,
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.7f),
+                        cellShape,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         contentAlignment = Alignment.Center,
     ) {
         val bitmap = thumbnail
@@ -799,7 +1083,7 @@ private fun PhotoCell(
             Image(
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = entry.name,
-                contentScale = ContentScale.Crop,
+                contentScale = if (shape == ThumbnailShape.FIT) ContentScale.Fit else ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -811,10 +1095,46 @@ private fun PhotoCell(
             )
         }
 
+        if (selected) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+            )
+        }
+
         when (review?.rating) {
             Rating.KEEPER -> RatingBadge(Icons.Default.Star, KeeperBadgeColor)
             Rating.REJECT -> RatingBadge(Icons.Default.Block, RejectBadgeColor)
             else -> Unit
+        }
+
+        if (selecting) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(4.dp)
+                    .size(22.dp)
+                    .background(
+                        if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            Color.Black.copy(alpha = 0.35f)
+                        },
+                        CircleShape,
+                    )
+                    .border(1.5.dp, Color.White.copy(alpha = 0.9f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Icon(
+                        imageVector = Icons.Default.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -1109,6 +1429,7 @@ private fun BrowserScreenPreview() {
             onUp = {},
             onBackToShares = {},
             viewerIndex = null,
+            viewerPhotos = emptyList(),
             onJump = {},
             onRefresh = {},
             onSortChange = {},
@@ -1119,12 +1440,16 @@ private fun BrowserScreenPreview() {
             onCloseViewer = {},
             onViewerPageChange = { _, _ -> },
             onRate = { _, _ -> },
+            onRateAll = { _, _ -> },
+            onMarkAllUnseen = {},
             onShare = { null },
             onShared = {},
             onGroupChange = {},
             onIndexFolder = {},
             onCancelIndex = {},
             onFilterChange = {},
+            onColumnsChange = {},
+            onThumbnailShapeChange = {},
             onTogglePin = {},
             onOfflineStart = {},
             onOfflineCancel = {},

@@ -61,6 +61,25 @@
     <string name="action_share">Share</string>
     <string name="rate_keeper">Mark as keeper</string>
     <string name="rate_reject">Reject photo</string>
+
+    <string name="selection_count">%1$d selected</string>
+    <string name="select_all">Select all</string>
+    <string name="deselect_all">Deselect all</string>
+    <string name="selection_keeper">Keeper</string>
+    <string name="selection_reject">Reject</string>
+    <string name="selection_unseen">Unseen</string>
+
+    <string name="grid_layout">Grid layout</string>
+    <string name="grid_columns">Columns</string>
+    <string name="columns_auto">Automatic</string>
+    <string name="columns_two">2 columns</string>
+    <string name="columns_three">3 columns</string>
+    <string name="columns_four">4 columns</string>
+    <string name="thumb_shape">Thumbnail shape</string>
+    <string name="thumb_square">Square (cropped)</string>
+    <string name="thumb_photo">3:2 landscape (cropped)</string>
+    <string name="thumb_fit">Whole photo (square)</string>
+    <string name="thumb_shape_note">Portrait photos are centre-cropped in the cropped modes. “Whole photo” always shows the entire frame.</string>
     <string name="share_chooser_title">Share photo</string>
     <string name="share_failed">Could not prepare the photo for sharing</string>
 

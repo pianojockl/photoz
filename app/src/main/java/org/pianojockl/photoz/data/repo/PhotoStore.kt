@@ -28,6 +28,11 @@ class PhotoStore(private val dao: PhotoDao) {
         if (photo.status == ReviewStatus.DONE) photo else photo.copy(status = ReviewStatus.SHARED)
     }
 
+    /** Puts a photo back into the "unseen" queue without touching its rating. */
+    suspend fun markUnseen(shareId: String, entry: SmbEntry) = update(shareId, entry) { photo ->
+        photo.copy(status = ReviewStatus.NEW)
+    }
+
     suspend fun setRating(shareId: String, entry: SmbEntry, rating: Rating) =
         update(shareId, entry) { photo ->
             photo.copy(rating = rating, indexedAt = System.currentTimeMillis())

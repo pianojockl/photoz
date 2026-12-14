@@ -35,10 +35,13 @@ import org.pianojockl.photoz.data.media.ThumbnailLoader
 import org.pianojockl.photoz.data.offline.OfflineMode
 import org.pianojockl.photoz.data.offline.OfflineState
 import org.pianojockl.photoz.data.repo.toExifEntity
+import org.pianojockl.photoz.data.settings.GridColumns
 import org.pianojockl.photoz.data.settings.GroupBy
 import org.pianojockl.photoz.data.settings.PhotoFilter
 import org.pianojockl.photoz.data.settings.ShareProfile
 import org.pianojockl.photoz.data.settings.SortOrder
+import org.pianojockl.photoz.data.settings.ThumbnailShape
+import org.pianojockl.photoz.data.settings.matches
 import org.pianojockl.photoz.data.smb.SmbConnection
 import org.pianojockl.photoz.data.smb.SmbEntry
 import org.pianojockl.photoz.data.smb.SmbPath
@@ -70,6 +73,8 @@ data class BrowserState(
     val exif: Map<String, PhotoExifEntity> = emptyMap(),
     val groupBy: GroupBy = GroupBy.NONE,
     val filter: PhotoFilter = PhotoFilter.ALL,
+    val columns: GridColumns = GridColumns.AUTO,
+    val thumbnailShape: ThumbnailShape = ThumbnailShape.SQUARE,
     val index: IndexState = IndexState(),
     val offline: OfflineFolderEntity? = null,
     val pinnedPaths: Set<String> = emptySet(),
@@ -78,6 +83,14 @@ data class BrowserState(
 ) {
     val canGoUp: Boolean get() = stack.size > 1
     val isPinned: Boolean get() = path.value in pinnedPaths
+
+    /** Photos remaining after applying the current review filter. */
+    val visiblePhotos: List<SmbEntry>
+        get() = if (filter == PhotoFilter.ALL) {
+            photos
+        } else {
+            photos.filter { filter.matches(reviews[it.path.value]) }
+        }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -115,6 +128,14 @@ class BrowserViewModel(
     private val _viewerIndex = MutableStateFlow<Int?>(null)
     val viewerIndex: StateFlow<Int?> = _viewerIndex.asStateFlow()
 
+    /**
+     * The photo list the viewer is paging through. Frozen when the viewer
+     * opens so that marking photos as seen cannot shift the pager (which used
+     * to skip a photo under the "unseen" filter).
+     */
+    private val _viewerPhotos = MutableStateFlow<List<SmbEntry>>(emptyList())
+    val viewerPhotos: StateFlow<List<SmbEntry>> = _viewerPhotos.asStateFlow()
+
     private val _events = MutableSharedFlow<BrowserEvent>(extraBufferCapacity = 1)
     val events: SharedFlow<BrowserEvent> = _events
 
@@ -151,18 +172,35 @@ class BrowserViewModel(
         flow { emit(load(request)) }
     }
 
+    private data class ViewPrefs(
+        val groupBy: GroupBy,
+        val filter: PhotoFilter,
+        val columns: GridColumns,
+        val thumbnailShape: ThumbnailShape,
+    )
+
+    private val viewPrefs: Flow<ViewPrefs> = combine(
+        settings.groupBy,
+        settings.photoFilter,
+        settings.gridColumns,
+        settings.thumbnailShape,
+    ) { groupBy, filter, columns, shape ->
+        ViewPrefs(groupBy, filter, columns, shape)
+    }
+
     private val base: Flow<BrowserState> = combine(
         listing,
         folderStates,
         exifStates,
-        settings.groupBy,
-        settings.photoFilter,
-    ) { browser, reviews, exif, groupBy, filter ->
+        viewPrefs,
+    ) { browser, reviews, exif, prefs ->
         browser.copy(
             reviews = reviews,
             exif = exif,
-            groupBy = groupBy,
-            filter = filter,
+            groupBy = prefs.groupBy,
+            filter = prefs.filter,
+            columns = prefs.columns,
+            thumbnailShape = prefs.thumbnailShape,
         )
     }
 
@@ -212,6 +250,38 @@ class BrowserViewModel(
     fun setFilter(filter: PhotoFilter) {
         viewModelScope.launch {
             settings.setPhotoFilter(filter)
+        }
+    }
+
+    fun setColumns(columns: GridColumns) {
+        viewModelScope.launch {
+            settings.setGridColumns(columns)
+        }
+    }
+
+    fun setThumbnailShape(shape: ThumbnailShape) {
+        viewModelScope.launch {
+            settings.setThumbnailShape(shape)
+        }
+    }
+
+    /** Applies one rating to every selected photo. */
+    fun rateAll(entries: List<SmbEntry>, rating: Rating) {
+        if (entries.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            entries.forEach { entry ->
+                container.photos.setRating(shareId, entry, rating)
+            }
+        }
+    }
+
+    /** Puts every selected photo back into the unseen queue. */
+    fun markAllUnseen(entries: List<SmbEntry>) {
+        if (entries.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            entries.forEach { entry ->
+                container.photos.markUnseen(shareId, entry)
+            }
         }
     }
 
@@ -332,7 +402,10 @@ class BrowserViewModel(
     }
 
     fun openViewer(index: Int) {
-        _viewerIndex.value = index
+        val visible = state.value.visiblePhotos
+        if (visible.isEmpty()) return
+        _viewerPhotos.value = visible
+        _viewerIndex.value = index.coerceIn(0, visible.lastIndex)
     }
 
     fun closeViewer() {

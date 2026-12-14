@@ -91,6 +91,7 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val viewModel: BrowserViewModel = viewModel(factory = factory)
             val state by viewModel.state.collectAsStateWithLifecycle()
             val viewerIndex by viewModel.viewerIndex.collectAsStateWithLifecycle()
+            val viewerPhotos by viewModel.viewerPhotos.collectAsStateWithLifecycle()
             val context = LocalContext.current
 
             LaunchedEffect(viewModel) {
@@ -112,6 +113,7 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             BrowserScreen(
                 state = state,
                 viewerIndex = viewerIndex,
+                viewerPhotos = viewerPhotos,
                 onOpen = viewModel::open,
                 onUp = viewModel::up,
                 onBackToShares = { navController.popBackStack() },
@@ -125,12 +127,16 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onCloseViewer = viewModel::closeViewer,
                 onViewerPageChange = viewModel::setViewerPage,
                 onRate = viewModel::setRating,
+                onRateAll = viewModel::rateAll,
+                onMarkAllUnseen = viewModel::markAllUnseen,
                 onShare = viewModel::prepareShare,
                 onShared = viewModel::markShared,
                 onGroupChange = viewModel::setGroupBy,
                 onIndexFolder = viewModel::indexFolder,
                 onCancelIndex = viewModel::cancelIndex,
                 onFilterChange = viewModel::setFilter,
+                onColumnsChange = viewModel::setColumns,
+                onThumbnailShapeChange = viewModel::setThumbnailShape,
                 onTogglePin = viewModel::togglePin,
                 onOfflineStart = viewModel::startOffline,
                 onOfflineCancel = viewModel::cancelOffline,
