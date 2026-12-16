@@ -1392,8 +1392,10 @@ private fun ContentGrid(
 }
 
 /**
- * Interactive scrollbar: fades in while scrolling, can be dragged to scrub the
- * whole folder, and shows a small section badge while dragging.
+ * Interactive scrollbar: a subtle track with a draggable thumb that scrubs
+ * the whole folder. The gesture state is keyed stably so scrolling during a
+ * drag cannot cancel the gesture; dragging maps the thumb centre to the
+ * finger and shows a section/percentage badge.
  */
 @Composable
 private fun GalleryScrollbar(
@@ -1408,22 +1410,21 @@ private fun GalleryScrollbar(
     var dragFraction by remember { mutableFloatStateOf(0f) }
     var scrollJob by remember { mutableStateOf<Job?>(null) }
     val alpha by animateFloatAsState(
-        targetValue = if (scrolling || dragging) 0.9f else 0.3f,
+        targetValue = if (scrolling || dragging) 0.95f else 0.35f,
         label = "galleryScrollbar",
     )
     val total = layout.totalItemsCount
     val visible = layout.visibleItemsInfo.size
-    if (total <= 0 || visible <= 0) return
-
+    if (total <= 0 || visible <= 0 || total <= visible) return
+    val maxScroll = (total - visible).coerceAtLeast(1)
     val first = layout.visibleItemsInfo.minOfOrNull { it.index } ?: 0
-    val progress = if (dragging) {
-        dragFraction
-    } else {
-        (first.toFloat() / (total - visible).coerceAtLeast(1)).coerceIn(0f, 1f)
-    }
+    val progress = if (dragging) dragFraction else (first.toFloat() / maxScroll).coerceIn(0f, 1f)
     val thumbFraction = (visible.toFloat() / total).coerceIn(0.06f, 1f)
+    val latestTotal by rememberUpdatedState(total)
+    val latestVisible by rememberUpdatedState(visible)
+    val latestProgress by rememberUpdatedState(progress)
     val bubbleText = if (dragging) {
-        val targetIndex = (dragFraction * (total - 1)).roundToInt().coerceIn(0, total - 1)
+        val targetIndex = (dragFraction * maxScroll).roundToInt().coerceIn(0, total - 1)
         sections.lastOrNull { it.first <= targetIndex }?.second
             ?: String.format(Locale.US, "%d%%", (dragFraction * 100).roundToInt())
     } else {
@@ -1433,27 +1434,37 @@ private fun GalleryScrollbar(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxHeight()
-            .width(20.dp)
+            .width(14.dp)
             .graphicsLayer { this.alpha = alpha }
-            .pointerInput(total, visible) {
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
+                    val heightPx = size.height.coerceAtLeast(1)
+                    val minThumb = 28.dp.toPx()
+                    val vis = latestVisible.coerceAtLeast(1)
+                    val tot = latestTotal.coerceAtLeast(1)
+                    val maxIdx = (tot - vis).coerceAtLeast(1)
+                    val thumbPx = (heightPx * (vis.toFloat() / tot)).coerceIn(minThumb, heightPx)
+                    val travel = (heightPx - thumbPx).coerceAtLeast(1f)
+                    val thumbTop = (latestProgress * travel).coerceIn(0f, travel)
+                    val onThumb = down.position.y >= thumbTop && down.position.y <= thumbTop + thumbPx
+                    val grabOffset = if (onThumb) down.position.y - (thumbTop + thumbPx / 2f) else 0f
                     dragging = true
-                    var event: PointerEvent
                     fun scrub(y: Float) {
-                        val heightPx = size.height.coerceAtLeast(1)
-                        val fraction = (y / heightPx).coerceIn(0f, 1f)
+                        val fraction = ((y - grabOffset - thumbPx / 2f) / travel).coerceIn(0f, 1f)
                         dragFraction = fraction
-                        val target = (fraction * (total - 1)).roundToInt()
-                            .coerceIn(0, (total - 1).coerceAtLeast(0))
+                        val target = (fraction * maxIdx).roundToInt().coerceIn(0, tot - 1)
                         scrollJob?.cancel()
                         scrollJob = scope.launch { state.scrollToItem(target) }
                     }
                     scrub(down.position.y)
+                    var event: PointerEvent
                     do {
                         event = awaitPointerEvent()
-                        event.changes.forEach { change ->
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                            ?: event.changes.firstOrNull()
+                        if (change != null) {
                             change.consume()
                             scrub(change.position.y)
                         }
@@ -1467,11 +1478,18 @@ private fun GalleryScrollbar(
         val thumbY = (maxHeight - thumbHeight) * progress
         Box(
             modifier = Modifier
+                .fillMaxHeight()
+                .width(2.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
+        )
+        Box(
+            modifier = Modifier
                 .offset(y = thumbY)
-                .width(4.dp)
+                .width(5.dp)
                 .height(thumbHeight)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)),
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)),
         )
         if (bubbleText != null) {
             Surface(
@@ -1480,7 +1498,7 @@ private fun GalleryScrollbar(
                 shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .offset(x = (-12).dp, y = (thumbY - 30.dp).coerceAtLeast(0.dp)),
+                    .offset(x = (-8).dp, y = (thumbY - 34.dp).coerceAtLeast(0.dp)),
             ) {
                 Text(
                     text = bubbleText,

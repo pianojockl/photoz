@@ -27,7 +27,7 @@ Sift is built around a thumbnail cache:
 - [x] Full-screen viewer with pinch zoom, pan, double-tap zoom, immersive mode, EXIF strip and filmstrip
 - [x] Share originals to Snapseed without re-encoding (metadata preserved)
 - [x] Star (keeper) and reject marks
-- [x] Multi-select with long press: rate or reject in bulk, export originals or compare 2–4 photos
+- [x] Multi-select with long press: rate or reject in bulk, export originals or compare 2–4 photos with synced zoom
 - [x] EXIF sheet (exposure, focus, camera, GPS)
 - [x] Group a folder by ISO, aperture, shutter, focal length, lens or date
 - [x] Pinned workspaces, recent folders and offline folders (previews or originals)
@@ -45,8 +45,8 @@ an APK on the [releases page](https://github.com/pianojockl/photoz/releases);
 open it on the phone and install, or:
 
 ```sh
-gh release download v0.15.0 --pattern '*.apk'
-adb install -r photoz-0.15.0-debug.apk
+gh release download v0.16.0 --pattern '*.apk'
+adb install -r photoz-0.16.0-debug.apk
 ```
 
 Untagged builds are also available as the `photoz-debug` workflow artifact.

@@ -12,8 +12,20 @@
                 android:startY="0"
                 android:endX="108"
                 android:endY="108"
-                android:startColor="#24273A"
-                android:endColor="#181825" />
+                android:startColor="#2B263D"
+                android:endColor="#14141D" />
+        </aapt:attr>
+    </path>
+    <!-- Soft glow behind the mark -->
+    <path android:pathData="M54,8 a46,46 0 1,0 0.1,0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="radial"
+                android:centerX="54"
+                android:centerY="52"
+                android:gradientRadius="46"
+                android:startColor="#55CBA6F7"
+                android:endColor="#00CBA6F7" />
         </aapt:attr>
     </path>
 </vector>
