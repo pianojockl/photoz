@@ -1,6 +1,6 @@
 package org.pianojockl.photoz.ui.theme
 
-import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -10,7 +10,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -220,7 +219,7 @@ fun SiftTheme(
 
     val view = LocalView.current
     if (!view.isInEditMode) {
-        val activity = LocalContext.current as? Activity
+        val activity = LocalActivity.current
         SideEffect {
             activity?.window?.let { window ->
                 window.statusBarColor = palette.base.toArgb()
