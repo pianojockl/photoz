@@ -104,6 +104,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -1183,9 +1184,9 @@ private fun ContentGrid(
     onScrollTargetConsumed: () -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
 ) {
-    val gridState = remember(state.path.value) {
+    val gridState = key(state.path.value) {
         val saved = savedPositions[state.path.value]
-        LazyStaggeredGridState(
+        rememberLazyStaggeredGridState(
             initialFirstVisibleItemIndex = saved?.first ?: 0,
             initialFirstVisibleItemScrollOffset = saved?.second ?: 0,
         )
