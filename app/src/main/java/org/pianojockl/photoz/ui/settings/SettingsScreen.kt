@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -54,6 +55,7 @@ fun SettingsScreen(
     onThemeMode: (AppThemeMode) -> Unit,
     onAccent: (AppAccent) -> Unit,
     onOpenStorage: () -> Unit,
+    onOpenArchive: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -146,6 +148,17 @@ fun SettingsScreen(
                 ) {
                     Text(stringResource(R.string.settings_storage))
                 }
+                ListItem(
+                    leadingContent = {
+                        Icon(Icons.Default.Archive, contentDescription = null)
+                    },
+                    supportingContent = {
+                        Text(stringResource(R.string.settings_archived_desc))
+                    },
+                    modifier = Modifier.clickable(onClick = onOpenArchive),
+                ) {
+                    Text(stringResource(R.string.settings_archived))
+                }
             }
 
             item(key = "about") {
@@ -217,6 +230,7 @@ private fun SettingsScreenPreview() {
             onThemeMode = {},
             onAccent = {},
             onOpenStorage = {},
+            onOpenArchive = {},
         )
     }
 }

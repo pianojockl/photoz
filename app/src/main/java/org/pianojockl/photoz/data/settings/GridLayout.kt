@@ -5,7 +5,8 @@ enum class GridColumns(val count: Int) {
     AUTO(0),
     TWO(2),
     THREE(3),
-    FOUR(4);
+    FOUR(4),
+    FIVE(5);
 
     companion object {
         fun fromStorage(value: String?): GridColumns =

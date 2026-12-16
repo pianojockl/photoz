@@ -5,6 +5,7 @@ package org.pianojockl.photoz.ui.browser
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
@@ -13,6 +14,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -55,6 +59,7 @@ import androidx.compose.material.icons.filled.Deselect
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Category
+import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.GridView
@@ -96,12 +101,14 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -110,8 +117,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -120,6 +131,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.pianojockl.photoz.R
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.pianojockl.photoz.data.db.FolderCoverEntity
 import org.pianojockl.photoz.data.db.OfflineFolderEntity
@@ -139,6 +151,7 @@ import org.pianojockl.photoz.data.smb.SmbPath
 import org.pianojockl.photoz.ui.components.FolderCover
 import org.pianojockl.photoz.ui.formatDate
 import org.pianojockl.photoz.ui.formatSize
+import org.pianojockl.photoz.ui.viewer.PhotoCompare
 import org.pianojockl.photoz.ui.viewer.PhotoViewer
 import org.pianojockl.photoz.ui.theme.SiftTheme
 import java.io.File
@@ -204,6 +217,7 @@ fun BrowserScreen(
     var offlineDialog by remember { mutableStateOf(false) }
     var organizeSheet by remember { mutableStateOf(false) }
     var offlineFolder by remember { mutableStateOf<SmbEntry?>(null) }
+    var compareEntries by remember { mutableStateOf<List<SmbEntry>?>(null) }
     val selection = state.selection
     val selecting = state.selecting
     val folderSelection = state.folderSelection
@@ -227,6 +241,8 @@ fun BrowserScreen(
             if (result == SnackbarResult.ActionPerformed) onUndoLast()
         }
     }
+
+    BackHandler(enabled = compareEntries != null) { compareEntries = null }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
@@ -327,6 +343,8 @@ fun BrowserScreen(
                         showUndo(resources.getString(R.string.undo_ratings_updated, photos.size))
                     },
                     onExport = { exportLauncher.launch(null) },
+                    compareEnabled = selection.size in 2..4,
+                    onCompare = { compareEntries = selectedPhotos() },
                 )
             }
         },
@@ -358,6 +376,7 @@ fun BrowserScreen(
                     onOfflineCancel = onOfflineCancel,
                     onFolderSelect = onToggleFolderSelect,
                     onFilterChange = onFilterChange,
+                    onColumnsChange = onColumnsChange,
                     loadThumbnail = loadThumbnail,
                 )
             }
@@ -426,6 +445,17 @@ fun BrowserScreen(
             onColumns = onColumnsChange,
             onShape = onThumbnailShapeChange,
             onDismiss = { organizeSheet = false },
+        )
+    }
+
+    compareEntries?.let { entries ->
+        PhotoCompare(
+            photos = entries,
+            reviews = state.reviews,
+            onClose = { compareEntries = null },
+            onRate = onRate,
+            loadFullImage = loadFullImage,
+            loadThumbnail = loadThumbnail,
         )
     }
     }
@@ -746,6 +776,8 @@ private fun SelectionTopBar(
 private fun SelectionActions(
     onRate: (Rating) -> Unit,
     onExport: () -> Unit,
+    compareEnabled: Boolean,
+    onCompare: () -> Unit,
 ) {
     Surface(tonalElevation = 3.dp) {
         Row(
@@ -773,6 +805,13 @@ private fun SelectionActions(
                 label = stringResource(R.string.selection_export),
                 tint = MaterialTheme.colorScheme.onSurface,
                 onClick = onExport,
+            )
+            SelectionAction(
+                icon = Icons.Default.Compare,
+                label = stringResource(R.string.selection_compare),
+                tint = MaterialTheme.colorScheme.onSurface,
+                onClick = onCompare,
+                enabled = compareEnabled,
             )
         }
     }
@@ -946,6 +985,7 @@ private fun GridColumns.labelRes(): Int = when (this) {
     GridColumns.TWO -> R.string.columns_two
     GridColumns.THREE -> R.string.columns_three
     GridColumns.FOUR -> R.string.columns_four
+    GridColumns.FIVE -> R.string.columns_five
 }
 
 private fun ThumbnailShape.labelRes(): Int = when (this) {
@@ -1009,9 +1049,12 @@ private fun ContentGrid(
     onOfflineCancel: () -> Unit,
     onFolderSelect: (SmbEntry) -> Unit,
     onFilterChange: (PhotoFilter) -> Unit,
+    onColumnsChange: (GridColumns) -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
 ) {
     val gridState = rememberLazyStaggeredGridState()
+    val scope = rememberCoroutineScope()
+    var groupSheet by remember { mutableStateOf(false) }
     val savedPositions = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
     var currentPath by remember { mutableStateOf(state.path.value) }
     val prefetchedThrough = remember(state.path.value) { intArrayOf(-1) }
@@ -1102,8 +1145,38 @@ private fun ContentGrid(
     val archivedFolders = remember(state.folders, state.archivedPaths) {
         state.folders.filter { it.path.value in state.archivedPaths }
     }
+    val sections = run {
+        val list = mutableListOf<Pair<Int, String>>()
+        var idx = 2 + activeFolders.size +
+            (if (activeFolders.isNotEmpty() && archivedFolders.isNotEmpty()) 1 else 0) +
+            archivedFolders.size
+        if (photos.isNotEmpty()) {
+            if (offline != null && showOfflineBanner) idx++
+            if (showIndexBanner) idx++
+            idx++
+            if (grouped) {
+                groups.forEach { group ->
+                    list += idx to group.label
+                    idx += 1 + group.photos.size
+                }
+            }
+        }
+        list
+    }
+    val groupJumps = if (grouped) sections else emptyList()
+    val stepColumns: (Int) -> Unit = { direction ->
+        val ordered = listOf(GridColumns.TWO, GridColumns.THREE, GridColumns.FOUR, GridColumns.FIVE)
+        val target = when (state.columns) {
+            GridColumns.AUTO -> if (direction < 0) GridColumns.TWO else GridColumns.THREE
+            else -> {
+                val index = ordered.indexOf(state.columns).coerceAtLeast(0)
+                ordered[(index + direction).coerceIn(0, ordered.lastIndex)]
+            }
+        }
+        onColumnsChange(target)
+    }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize().pinchColumns(stepColumns)) {
     LazyVerticalStaggeredGrid(
         state = gridState,
         columns = when (state.columns) {
@@ -1111,6 +1184,7 @@ private fun ContentGrid(
             GridColumns.TWO -> StaggeredGridCells.Fixed(2)
             GridColumns.THREE -> StaggeredGridCells.Fixed(3)
             GridColumns.FOUR -> StaggeredGridCells.Fixed(4)
+            GridColumns.FIVE -> StaggeredGridCells.Fixed(5)
         },
         // Compose's staggered-grid prefetch window crashes with
         // "Negative lanes are not supported" on tall, fast-scrolled lists
@@ -1131,7 +1205,11 @@ private fun ContentGrid(
         }
 
         item(key = "filter-chips", span = StaggeredGridItemSpan.FullLine) {
-            FilterChipsRow(current = state.filter, onSelect = onFilterChange)
+            FilterChipsRow(
+                current = state.filter,
+                onSelect = onFilterChange,
+                onJumpToGroup = if (grouped) ({ groupSheet = true }) else null,
+            )
         }
 
         items(
@@ -1274,52 +1352,174 @@ private fun ContentGrid(
 
         GalleryScrollbar(
             state = gridState,
+            sections = sections,
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 2.dp),
         )
     }
+
+    if (groupSheet) {
+        ModalBottomSheet(onDismissRequest = { groupSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 32.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.jump_group_title),
+                    style = MaterialTheme.typography.titleLarge,
+                )
+                Spacer(Modifier.height(8.dp))
+                groupJumps.forEach { (label, index) ->
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                groupSheet = false
+                                scope.launch { gridState.scrollToItem(index) }
+                            }
+                            .padding(vertical = 14.dp),
+                    )
+                }
+            }
+        }
+    }
 }
 
 /**
- * Thin scrollbar that fades in while the gallery is scrolling. Lazy grids do
- * not ship one, and the thumb position is derived from the visible items.
+ * Interactive scrollbar: fades in while scrolling, can be dragged to scrub the
+ * whole folder, and shows a small section badge while dragging.
  */
 @Composable
 private fun GalleryScrollbar(
     state: LazyStaggeredGridState,
+    sections: List<Pair<Int, String>>,
     modifier: Modifier = Modifier,
 ) {
     val layout = state.layoutInfo
     val scrolling = state.isScrollInProgress
+    val scope = rememberCoroutineScope()
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableFloatStateOf(0f) }
+    var scrollJob by remember { mutableStateOf<Job?>(null) }
     val alpha by animateFloatAsState(
-        targetValue = if (scrolling) 0.9f else 0f,
+        targetValue = if (scrolling || dragging) 0.9f else 0.3f,
         label = "galleryScrollbar",
     )
     val total = layout.totalItemsCount
     val visible = layout.visibleItemsInfo.size
-    if (total <= 0 || visible <= 0 || alpha <= 0.01f) return
+    if (total <= 0 || visible <= 0) return
 
     val first = layout.visibleItemsInfo.minOfOrNull { it.index } ?: 0
-    val progress = (first.toFloat() / (total - visible).coerceAtLeast(1)).coerceIn(0f, 1f)
+    val progress = if (dragging) {
+        dragFraction
+    } else {
+        (first.toFloat() / (total - visible).coerceAtLeast(1)).coerceIn(0f, 1f)
+    }
     val thumbFraction = (visible.toFloat() / total).coerceIn(0.06f, 1f)
+    val bubbleText = if (dragging) {
+        val targetIndex = (dragFraction * (total - 1)).roundToInt().coerceIn(0, total - 1)
+        sections.lastOrNull { it.first <= targetIndex }?.second
+            ?: String.format(Locale.US, "%d%%", (dragFraction * 100).roundToInt())
+    } else {
+        null
+    }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxHeight()
-            .width(12.dp)
-            .graphicsLayer { this.alpha = alpha },
+            .width(20.dp)
+            .graphicsLayer { this.alpha = alpha }
+            .pointerInput(total, visible) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    dragging = true
+                    var event: PointerEvent
+                    fun scrub(y: Float) {
+                        val heightPx = size.height.coerceAtLeast(1)
+                        val fraction = (y / heightPx).coerceIn(0f, 1f)
+                        dragFraction = fraction
+                        val target = (fraction * (total - 1)).roundToInt()
+                            .coerceIn(0, (total - 1).coerceAtLeast(0))
+                        scrollJob?.cancel()
+                        scrollJob = scope.launch { state.scrollToItem(target) }
+                    }
+                    scrub(down.position.y)
+                    do {
+                        event = awaitPointerEvent()
+                        event.changes.forEach { change ->
+                            change.consume()
+                            scrub(change.position.y)
+                        }
+                    } while (event.changes.any { it.pressed })
+                    dragging = false
+                }
+            },
         contentAlignment = Alignment.TopCenter,
     ) {
         val thumbHeight = (maxHeight * thumbFraction).coerceAtLeast(28.dp)
+        val thumbY = (maxHeight - thumbHeight) * progress
         Box(
             modifier = Modifier
-                .offset(y = (maxHeight - thumbHeight) * progress)
+                .offset(y = thumbY)
                 .width(4.dp)
                 .height(thumbHeight)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f)),
         )
+        if (bubbleText != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = (-12).dp, y = (thumbY - 30.dp).coerceAtLeast(0.dp)),
+            ) {
+                Text(
+                    text = bubbleText,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun Modifier.pinchColumns(onStep: (Int) -> Unit): Modifier {
+    val currentOnStep by rememberUpdatedState(onStep)
+    val haptics = LocalHapticFeedback.current
+    return pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            var accumulated = 1f
+            var fired = false
+            var event: PointerEvent
+            do {
+                event = awaitPointerEvent()
+                if (event.changes.count { it.pressed } >= 2) {
+                    accumulated *= event.calculateZoom()
+                    event.changes.forEach { it.consume() }
+                    if (!fired && accumulated >= 1.35f) {
+                        fired = true
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        currentOnStep(-1)
+                    } else if (!fired && accumulated <= 0.75f) {
+                        fired = true
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        currentOnStep(1)
+                    }
+                }
+            } while (event.changes.any { it.pressed })
+        }
     }
 }
 
@@ -1501,10 +1701,15 @@ private fun ArchiveDivider() {
 }
 
 @Composable
-private fun FilterChipsRow(current: PhotoFilter, onSelect: (PhotoFilter) -> Unit) {
+private fun FilterChipsRow(
+    current: PhotoFilter,
+    onSelect: (PhotoFilter) -> Unit,
+    onJumpToGroup: (() -> Unit)?,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 8.dp, vertical = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1514,6 +1719,13 @@ private fun FilterChipsRow(current: PhotoFilter, onSelect: (PhotoFilter) -> Unit
                 selected = filter == current,
                 onClick = { onSelect(filter) },
                 label = { Text(stringResource(filter.labelRes())) },
+            )
+        }
+        if (onJumpToGroup != null) {
+            FilterChip(
+                selected = false,
+                onClick = onJumpToGroup,
+                label = { Text(stringResource(R.string.jump_to_group)) },
             )
         }
     }

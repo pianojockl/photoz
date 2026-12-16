@@ -27,6 +27,8 @@ import org.pianojockl.photoz.ui.browser.BrowserScreen
 import org.pianojockl.photoz.ui.browser.BrowserViewModel
 import org.pianojockl.photoz.ui.shares.ShareEditScreen
 import org.pianojockl.photoz.ui.shares.ShareEditViewModel
+import org.pianojockl.photoz.ui.archive.ArchiveScreen
+import org.pianojockl.photoz.ui.archive.ArchiveViewModel
 import org.pianojockl.photoz.ui.shares.SharesScreen
 import org.pianojockl.photoz.ui.shares.SharesViewModel
 import org.pianojockl.photoz.ui.settings.SettingsScreen
@@ -99,6 +101,29 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onThemeMode = viewModel::setThemeMode,
                 onAccent = viewModel::setAccent,
                 onOpenStorage = { navController.navigate(ROUTE_STORAGE) },
+                onOpenArchive = { navController.navigate(ROUTE_ARCHIVE) },
+            )
+        }
+
+        composable(ROUTE_ARCHIVE) {
+            val factory = remember(container) {
+                viewModelFactory {
+                    initializer { ArchiveViewModel(container) }
+                }
+            }
+            val viewModel: ArchiveViewModel = viewModel(factory = factory)
+            val folders by viewModel.folders.collectAsStateWithLifecycle()
+
+            ArchiveScreen(
+                folders = folders,
+                onBack = { navController.popBackStack() },
+                onOpenFolder = { item ->
+                    navController.navigate(
+                        "browse/${item.shareId}?$ARG_PATH=${encodePath(item.path)}",
+                    )
+                },
+                onUnarchive = viewModel::unarchive,
+                onUnarchiveAll = viewModel::unarchiveAll,
             )
         }
 
@@ -324,6 +349,7 @@ private const val ARG_PATH = "path"
 private const val ROUTE_SHARES = "shares"
 private const val ROUTE_STORAGE = "storage"
 private const val ROUTE_SETTINGS = "settings"
+private const val ROUTE_ARCHIVE = "archive"
 private const val ROUTE_BROWSE = "browse/{$ARG_SHARE_ID}?$ARG_PATH={$ARG_PATH}"
 private const val ROUTE_EDIT = "edit"
 private const val ROUTE_EDIT_EXISTING = "edit/{$ARG_PROFILE_ID}"

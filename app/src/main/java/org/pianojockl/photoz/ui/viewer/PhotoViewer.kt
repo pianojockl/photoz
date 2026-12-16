@@ -8,6 +8,8 @@ import android.widget.Toast
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -18,6 +20,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
@@ -27,6 +30,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.pager.rememberPagerState
@@ -245,6 +251,14 @@ fun PhotoViewer(
             }
 
             if (chromeVisible) {
+                ViewerFilmstrip(
+                    photos = photos,
+                    currentPage = pagerState.currentPage,
+                    loadThumbnail = loadThumbnail,
+                    onSelect = { page ->
+                        scope.launch { pagerState.animateScrollToPage(page) }
+                    },
+                )
                 ViewerActions(
                     review = review,
                     sharing = sharing,
@@ -273,6 +287,64 @@ fun PhotoViewer(
             loadExif = loadExif,
             onDismiss = { infoEntry = null },
         )
+    }
+}
+
+@Composable
+private fun ViewerFilmstrip(
+    photos: List<SmbEntry>,
+    currentPage: Int,
+    loadThumbnail: suspend (SmbEntry) -> Bitmap?,
+    onSelect: (Int) -> Unit,
+) {
+    val listState = rememberLazyListState()
+    LaunchedEffect(currentPage) {
+        listState.animateScrollToItem((currentPage - 2).coerceIn(0, photos.lastIndex))
+    }
+    LazyRow(
+        state = listState,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        itemsIndexed(photos, key = { _, entry -> entry.path.value }) { index, entry ->
+            val thumb by produceState<Bitmap?>(
+                initialValue = null,
+                key1 = entry.path.value,
+                key2 = entry.sizeBytes,
+                key3 = entry.modifiedAt,
+            ) {
+                value = runCatching { loadThumbnail(entry) }.getOrNull()
+            }
+            val shape = RoundedCornerShape(6.dp)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .then(
+                        if (index == currentPage) {
+                            Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clickable { onSelect(index) },
+                contentAlignment = Alignment.Center,
+            ) {
+                val image = thumb
+                if (image != null) {
+                    Image(
+                        bitmap = image.asImageBitmap(),
+                        contentDescription = entry.name,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
     }
 }
 

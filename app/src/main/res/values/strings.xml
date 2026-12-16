@@ -71,6 +71,7 @@
     <string name="selection_archive">Archive</string>
     <string name="selection_unarchive">Unarchive</string>
     <string name="selection_offline">Offline</string>
+    <string name="selection_compare">Compare</string>
 
     <string name="grid_layout">Grid layout</string>
     <string name="grid_columns">Columns</string>
@@ -78,6 +79,7 @@
     <string name="columns_two">2 columns</string>
     <string name="columns_three">3 columns</string>
     <string name="columns_four">4 columns</string>
+    <string name="columns_five">5 columns</string>
     <string name="thumb_shape">Thumbnail shape</string>
     <string name="thumb_square">Square (cropped)</string>
     <string name="thumb_photo">3:2 landscape (cropped)</string>
@@ -258,6 +260,16 @@
     <string name="undo_ratings_updated">Updated %1$d photos</string>
 
     <string name="organize_view">View &amp; organize</string>
+    <string name="jump_to_group">Jump to group</string>
+    <string name="jump_group_title">Jump to group</string>
+    <string name="archive_title">Archived folders</string>
+    <string name="archive_empty">No folders are archived. Long-press folders in the gallery to archive them.</string>
+    <string name="archive_unarchive_all">Unarchive all</string>
+    <string name="archive_open">Open</string>
+    <string name="archive_unarchive">Unarchive</string>
+    <string name="settings_archived">Archived folders</string>
+    <string name="settings_archived_desc">Review and restore archived folders</string>
+    <string name="compare_title">Compare %1$d photos</string>
     <string name="organize_sheet_title">View &amp; organize</string>
     <string name="viewer_more">More</string>
     <string name="viewer_info_short">Info</string>
