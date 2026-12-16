@@ -1445,7 +1445,7 @@ private fun GalleryScrollbar(
                     val vis = latestVisible.coerceAtLeast(1)
                     val tot = latestTotal.coerceAtLeast(1)
                     val maxIdx = (tot - vis).coerceAtLeast(1)
-                    val thumbPx = (heightPx * (vis.toFloat() / tot)).coerceIn(minThumb, heightPx)
+                    val thumbPx = (heightPx * (vis.toFloat() / tot)).coerceIn(minThumb, heightPx.toFloat())
                     val travel = (heightPx - thumbPx).coerceAtLeast(1f)
                     val thumbTop = (latestProgress * travel).coerceIn(0f, travel)
                     val onThumb = down.position.y >= thumbTop && down.position.y <= thumbTop + thumbPx
