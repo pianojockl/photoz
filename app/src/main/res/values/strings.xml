@@ -252,6 +252,9 @@
     <string name="cover_set">Folder cover updated</string>
     <string name="cover_set_action">Set as folder cover</string>
     <string name="cover_clear_action">Remove folder cover</string>
+    <string name="cover_choose_menu">Choose folder cover</string>
+    <string name="cover_choose_title">Choose folder cover</string>
+    <string name="cover_choose_empty">This folder has no photos to use as a cover.</string>
     <string name="archive_divider">Archived</string>
 
     <string name="action_undo">Undo</string>

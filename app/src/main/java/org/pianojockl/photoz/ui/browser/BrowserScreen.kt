@@ -37,6 +37,9 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
@@ -208,6 +211,9 @@ fun BrowserScreen(
     onClearFolderSelection: () -> Unit,
     onArchiveFolders: (List<SmbEntry>, Boolean) -> Unit,
     onUndoLast: () -> Unit,
+    onClearFolderCover: (String) -> Unit,
+    scrollTarget: String?,
+    onScrollTargetConsumed: () -> Unit,
     onToggleHideArchived: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -218,6 +224,8 @@ fun BrowserScreen(
     var organizeSheet by remember { mutableStateOf(false) }
     var offlineFolder by remember { mutableStateOf<SmbEntry?>(null) }
     var compareEntries by remember { mutableStateOf<List<SmbEntry>?>(null) }
+    var coverPicker by remember { mutableStateOf(false) }
+    val savedPositions = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
     val selection = state.selection
     val selecting = state.selecting
     val folderSelection = state.folderSelection
@@ -313,6 +321,7 @@ fun BrowserScreen(
                         onToggleHideArchived = onToggleHideArchived,
                         onOrganize = { organizeSheet = true },
                         onOffline = { offlineDialog = true },
+                        onChooseCover = if (state.photos.isNotEmpty()) ({ coverPicker = true }) else null,
                     )
                 },
             )
@@ -377,6 +386,9 @@ fun BrowserScreen(
                     onFolderSelect = onToggleFolderSelect,
                     onFilterChange = onFilterChange,
                     onColumnsChange = onColumnsChange,
+                    savedPositions = savedPositions,
+                    scrollTarget = scrollTarget,
+                    onScrollTargetConsumed = onScrollTargetConsumed,
                     loadThumbnail = loadThumbnail,
                 )
             }
@@ -431,6 +443,23 @@ fun BrowserScreen(
                 offlineFolder = null
             },
             onDismiss = { offlineFolder = null },
+        )
+    }
+
+    if (coverPicker) {
+        CoverPickerSheet(
+            photos = state.photos,
+            hasCover = state.covers[state.path.value] != null,
+            loadThumbnail = loadThumbnail,
+            onPick = { entry ->
+                onSetCover(entry)
+                coverPicker = false
+            },
+            onClear = {
+                onClearFolderCover(state.path.value)
+                coverPicker = false
+            },
+            onDismiss = { coverPicker = false },
         )
     }
 
@@ -507,6 +536,7 @@ private fun MoreMenu(
     onToggleHideArchived: () -> Unit,
     onOrganize: () -> Unit,
     onOffline: () -> Unit,
+    onChooseCover: (() -> Unit)?,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -559,6 +589,15 @@ private fun MoreMenu(
                 onClick = {
                     expanded = false
                     onOrganize()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.cover_choose_menu)) },
+                leadingIcon = { Icon(Icons.Default.Image, contentDescription = null) },
+                enabled = onChooseCover != null,
+                onClick = {
+                    expanded = false
+                    onChooseCover?.invoke()
                 },
             )
             DropdownMenuItem(
@@ -980,6 +1019,95 @@ private fun <T> OrganizeSection(
     }
 }
 
+@Composable
+private fun CoverPickerSheet(
+    photos: List<SmbEntry>,
+    hasCover: Boolean,
+    loadThumbnail: suspend (SmbEntry) -> Bitmap?,
+    onPick: (SmbEntry) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 24.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.cover_choose_title),
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.weight(1f),
+                )
+                if (hasCover) {
+                    TextButton(onClick = onClear) {
+                        Text(stringResource(R.string.cover_clear_action))
+                    }
+                }
+            }
+            if (photos.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.cover_choose_empty),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(20.dp),
+                )
+            } else {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(380.dp)
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    gridItems(photos, key = { it.path.value }) { entry ->
+                        val thumb by produceState<Bitmap?>(
+                            initialValue = null,
+                            key1 = entry.path.value,
+                            key2 = entry.sizeBytes,
+                            key3 = entry.modifiedAt,
+                        ) {
+                            value = loadThumbnail(entry)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant)
+                                .clickable { onPick(entry) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val image = thumb
+                            if (image != null) {
+                                Image(
+                                    bitmap = image.asImageBitmap(),
+                                    contentDescription = entry.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Default.Image,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 private fun GridColumns.labelRes(): Int = when (this) {
     GridColumns.AUTO -> R.string.columns_auto
     GridColumns.TWO -> R.string.columns_two
@@ -1050,13 +1178,20 @@ private fun ContentGrid(
     onFolderSelect: (SmbEntry) -> Unit,
     onFilterChange: (PhotoFilter) -> Unit,
     onColumnsChange: (GridColumns) -> Unit,
+    savedPositions: MutableMap<String, Pair<Int, Int>>,
+    scrollTarget: String?,
+    onScrollTargetConsumed: () -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
 ) {
-    val gridState = rememberLazyStaggeredGridState()
+    val gridState = remember(state.path.value) {
+        val saved = savedPositions[state.path.value]
+        LazyStaggeredGridState(
+            initialFirstVisibleItemIndex = saved?.first ?: 0,
+            initialFirstVisibleItemScrollOffset = saved?.second ?: 0,
+        )
+    }
     val scope = rememberCoroutineScope()
     var groupSheet by remember { mutableStateOf(false) }
-    val savedPositions = remember { mutableStateMapOf<String, Pair<Int, Int>>() }
-    var currentPath by remember { mutableStateOf(state.path.value) }
     val prefetchedThrough = remember(state.path.value) { intArrayOf(-1) }
     val selection = state.selection
     val selecting = state.selecting
@@ -1100,18 +1235,6 @@ private fun ContentGrid(
             }
     }
 
-    LaunchedEffect(state.path.value) {
-        if (state.path.value != currentPath) {
-            currentPath = state.path.value
-            val saved = savedPositions[state.path.value]
-            if (saved == null) {
-                gridState.scrollToItem(0)
-            } else {
-                gridState.scrollToItem(saved.first, saved.second)
-            }
-        }
-    }
-
     // Remember where we were before leaving a folder, so returning to the
     // parent lands on the folder we just came out of.
     val rememberPosition = {
@@ -1145,25 +1268,46 @@ private fun ContentGrid(
     val archivedFolders = remember(state.folders, state.archivedPaths) {
         state.folders.filter { it.path.value in state.archivedPaths }
     }
-    val sections = run {
-        val list = mutableListOf<Pair<Int, String>>()
+    val layoutIndex = run {
+        val sectionList = mutableListOf<Pair<Int, String>>()
+        val photoMap = mutableMapOf<String, Int>()
         var idx = 2 + activeFolders.size +
             (if (activeFolders.isNotEmpty() && archivedFolders.isNotEmpty()) 1 else 0) +
             archivedFolders.size
         if (photos.isNotEmpty()) {
             if (offline != null && showOfflineBanner) idx++
             if (showIndexBanner) idx++
-            idx++
+            idx++ // photos header
             if (grouped) {
                 groups.forEach { group ->
-                    list += idx to group.label
-                    idx += 1 + group.photos.size
+                    sectionList += idx to group.label
+                    idx++ // group header
+                    group.photos.forEachIndexed { offset, photo ->
+                        photoMap[photo.path.value] = idx + offset
+                    }
+                    idx += group.photos.size
+                }
+            } else {
+                photos.forEachIndexed { offset, photo ->
+                    photoMap[photo.path.value] = idx + offset
                 }
             }
         }
-        list
+        sectionList to photoMap
     }
+    val sections = layoutIndex.first
+    val photoItemIndex = layoutIndex.second
     val groupJumps = if (grouped) sections else emptyList()
+
+    LaunchedEffect(scrollTarget) {
+        val targetPath = scrollTarget ?: return@LaunchedEffect
+        val targetIndex = photoItemIndex[targetPath]
+        if (targetIndex != null) {
+            gridState.scrollToItem(targetIndex)
+        }
+        onScrollTargetConsumed()
+    }
+
     val stepColumns: (Int) -> Unit = { direction ->
         val ordered = listOf(GridColumns.TWO, GridColumns.THREE, GridColumns.FOUR, GridColumns.FIVE)
         val target = when (state.columns) {
@@ -1350,13 +1494,6 @@ private fun ContentGrid(
         }
     }
 
-        GalleryScrollbar(
-            state = gridState,
-            sections = sections,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 2.dp),
-        )
     }
 
     if (groupSheet) {
@@ -1386,126 +1523,6 @@ private fun ContentGrid(
                             .padding(vertical = 14.dp),
                     )
                 }
-            }
-        }
-    }
-}
-
-/**
- * Interactive scrollbar: a subtle track with a draggable thumb that scrubs
- * the whole folder. The gesture state is keyed stably so scrolling during a
- * drag cannot cancel the gesture; dragging maps the thumb centre to the
- * finger and shows a section/percentage badge.
- */
-@Composable
-private fun GalleryScrollbar(
-    state: LazyStaggeredGridState,
-    sections: List<Pair<Int, String>>,
-    modifier: Modifier = Modifier,
-) {
-    val layout = state.layoutInfo
-    val scrolling = state.isScrollInProgress
-    val scope = rememberCoroutineScope()
-    var dragging by remember { mutableStateOf(false) }
-    var dragFraction by remember { mutableFloatStateOf(0f) }
-    var scrollJob by remember { mutableStateOf<Job?>(null) }
-    val alpha by animateFloatAsState(
-        targetValue = if (scrolling || dragging) 0.95f else 0.35f,
-        label = "galleryScrollbar",
-    )
-    val total = layout.totalItemsCount
-    val visible = layout.visibleItemsInfo.size
-    if (total <= 0 || visible <= 0 || total <= visible) return
-    val maxScroll = (total - visible).coerceAtLeast(1)
-    val first = layout.visibleItemsInfo.minOfOrNull { it.index } ?: 0
-    val progress = if (dragging) dragFraction else (first.toFloat() / maxScroll).coerceIn(0f, 1f)
-    val thumbFraction = (visible.toFloat() / total).coerceIn(0.06f, 1f)
-    val latestTotal by rememberUpdatedState(total)
-    val latestVisible by rememberUpdatedState(visible)
-    val latestProgress by rememberUpdatedState(progress)
-    val bubbleText = if (dragging) {
-        val targetIndex = (dragFraction * maxScroll).roundToInt().coerceIn(0, total - 1)
-        sections.lastOrNull { it.first <= targetIndex }?.second
-            ?: String.format(Locale.US, "%d%%", (dragFraction * 100).roundToInt())
-    } else {
-        null
-    }
-
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxHeight()
-            .width(14.dp)
-            .graphicsLayer { this.alpha = alpha }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    down.consume()
-                    val heightPx = size.height.coerceAtLeast(1)
-                    val minThumb = 28.dp.toPx()
-                    val vis = latestVisible.coerceAtLeast(1)
-                    val tot = latestTotal.coerceAtLeast(1)
-                    val maxIdx = (tot - vis).coerceAtLeast(1)
-                    val thumbPx = (heightPx * (vis.toFloat() / tot)).coerceIn(minThumb, heightPx.toFloat())
-                    val travel = (heightPx - thumbPx).coerceAtLeast(1f)
-                    val thumbTop = (latestProgress * travel).coerceIn(0f, travel)
-                    val onThumb = down.position.y >= thumbTop && down.position.y <= thumbTop + thumbPx
-                    val grabOffset = if (onThumb) down.position.y - (thumbTop + thumbPx / 2f) else 0f
-                    dragging = true
-                    fun scrub(y: Float) {
-                        val fraction = ((y - grabOffset - thumbPx / 2f) / travel).coerceIn(0f, 1f)
-                        dragFraction = fraction
-                        val target = (fraction * maxIdx).roundToInt().coerceIn(0, tot - 1)
-                        scrollJob?.cancel()
-                        scrollJob = scope.launch { state.scrollToItem(target) }
-                    }
-                    scrub(down.position.y)
-                    var event: PointerEvent
-                    do {
-                        event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                            ?: event.changes.firstOrNull()
-                        if (change != null) {
-                            change.consume()
-                            scrub(change.position.y)
-                        }
-                    } while (event.changes.any { it.pressed })
-                    dragging = false
-                }
-            },
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        val thumbHeight = (maxHeight * thumbFraction).coerceAtLeast(28.dp)
-        val thumbY = (maxHeight - thumbHeight) * progress
-        Box(
-            modifier = Modifier
-                .fillMaxHeight()
-                .width(2.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
-        )
-        Box(
-            modifier = Modifier
-                .offset(y = thumbY)
-                .width(5.dp)
-                .height(thumbHeight)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.9f)),
-        )
-        if (bubbleText != null) {
-            Surface(
-                color = MaterialTheme.colorScheme.inverseSurface,
-                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = (-8).dp, y = (thumbY - 34.dp).coerceAtLeast(0.dp)),
-            ) {
-                Text(
-                    text = bubbleText,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                )
             }
         }
     }
@@ -2186,6 +2203,9 @@ private fun BrowserScreenPreview() {
             onClearFolderSelection = {},
             onArchiveFolders = { _, _ -> },
             onUndoLast = {},
+            onClearFolderCover = {},
+            scrollTarget = null,
+            onScrollTargetConsumed = {},
             onToggleHideArchived = {},
         )
     }

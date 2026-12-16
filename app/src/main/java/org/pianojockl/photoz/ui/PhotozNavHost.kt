@@ -185,6 +185,7 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val state by viewModel.state.collectAsStateWithLifecycle()
             val viewerIndex by viewModel.viewerIndex.collectAsStateWithLifecycle()
             val viewerPhotos by viewModel.viewerPhotos.collectAsStateWithLifecycle()
+            val scrollTarget by viewModel.scrollTarget.collectAsStateWithLifecycle()
             val context = LocalContext.current
             val resources = LocalResources.current
 
@@ -272,6 +273,9 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onClearFolderSelection = viewModel::clearFolderSelection,
                 onArchiveFolders = viewModel::archiveFolders,
                 onUndoLast = viewModel::undoLast,
+                onClearFolderCover = viewModel::clearFolderCover,
+                scrollTarget = scrollTarget,
+                onScrollTargetConsumed = viewModel::consumeScrollTarget,
                 onToggleHideArchived = viewModel::toggleHideArchived,
             )
         }

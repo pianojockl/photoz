@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -44,6 +45,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -79,7 +81,7 @@ fun PhotoCompare(
     modifier: Modifier = Modifier,
 ) {
     var scale by remember { mutableFloatStateOf(1f) }
-    var offset by remember { mutableStateOf(Offset.Zero) }
+    val offsets = remember(photos) { mutableStateMapOf<String, Offset>() }
     var animation by remember { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -139,11 +141,15 @@ fun PhotoCompare(
                                 loadFullImage = loadFullImage,
                                 loadThumbnail = loadThumbnail,
                                 scale = scale,
-                                offset = offset,
+                                offset = offsets[entry.path.value] ?: Offset.Zero,
                                 onGestureStart = { animation?.cancel() },
                                 onTransform = { newScale, newOffset ->
                                     scale = newScale
-                                    offset = newOffset
+                                    if (newScale <= 1f) {
+                                        offsets.clear()
+                                    } else {
+                                        offsets[entry.path.value] = newOffset
+                                    }
                                 },
                                 onDoubleTap = { tap, viewSize ->
                                     val targetScale = if (scale > 1.01f) 1f else DOUBLE_TAP_SCALE
@@ -158,7 +164,9 @@ fun PhotoCompare(
                                         )
                                     }
                                     val startScale = scale
-                                    val startOffset = offset
+                                    val startOffsets = offsets.toMap()
+                                    val path = entry.path.value
+                                    val startTapOffset = startOffsets[path] ?: Offset.Zero
                                     animation?.cancel()
                                     animation = scope.launch {
                                         animate(
@@ -167,10 +175,24 @@ fun PhotoCompare(
                                             animationSpec = tween(220),
                                         ) { fraction, _ ->
                                             scale = startScale + (targetScale - startScale) * fraction
-                                            offset = Offset(
-                                                startOffset.x + (targetOffset.x - startOffset.x) * fraction,
-                                                startOffset.y + (targetOffset.y - startOffset.y) * fraction,
-                                            )
+                                            if (targetScale <= 1f) {
+                                                startOffsets.forEach { (key, from) ->
+                                                    offsets[key] = Offset(
+                                                        from.x * (1f - fraction),
+                                                        from.y * (1f - fraction),
+                                                    )
+                                                }
+                                            } else {
+                                                offsets[path] = Offset(
+                                                    startTapOffset.x +
+                                                        (targetOffset.x - startTapOffset.x) * fraction,
+                                                    startTapOffset.y +
+                                                        (targetOffset.y - startTapOffset.y) * fraction,
+                                                )
+                                            }
+                                        }
+                                        if (targetScale <= 1f) {
+                                            offsets.clear()
                                         }
                                     }
                                 },
@@ -220,6 +242,7 @@ private fun CompareTile(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .clipToBounds()
                 .pointerInput(entry.path.value) {
                     detectTapGestures(
                         onDoubleTap = { tap -> onDoubleTap(tap, size) },

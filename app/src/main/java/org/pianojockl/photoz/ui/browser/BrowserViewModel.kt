@@ -137,6 +137,7 @@ class BrowserViewModel(
     private var loaderConnection: SmbConnection? = null
 
     private var indexJob: Job? = null
+    private val listingCache = mutableMapOf<String, List<SmbEntry>>()
 
     private val _viewerIndex = MutableStateFlow<Int?>(null)
     val viewerIndex: StateFlow<Int?> = _viewerIndex.asStateFlow()
@@ -147,6 +148,11 @@ class BrowserViewModel(
      */
     private val _viewerPhotos = MutableStateFlow<List<SmbEntry>>(emptyList())
     val viewerPhotos: StateFlow<List<SmbEntry>> = _viewerPhotos.asStateFlow()
+
+    /** Photo the grid should scroll to after the viewer closes. */
+    private val _scrollTarget = MutableStateFlow<String?>(null)
+    val scrollTarget: StateFlow<String?> = _scrollTarget.asStateFlow()
+    private var lastViewedPath: String? = null
 
     /** Photo paths currently selected in the grid (multi-select mode). */
     private val _selection = MutableStateFlow<Set<String>>(emptySet())
@@ -456,6 +462,10 @@ class BrowserViewModel(
 
     fun clearCover(entry: SmbEntry) {
         val folder = entry.path.parent()?.value ?: "/"
+        clearFolderCover(folder)
+    }
+
+    fun clearFolderCover(folder: String) {
         viewModelScope.launch {
             container.covers.clear(shareId, folder)
         }
@@ -625,10 +635,16 @@ class BrowserViewModel(
 
     fun closeViewer() {
         _viewerIndex.value = null
+        _scrollTarget.value = lastViewedPath
+    }
+
+    fun consumeScrollTarget() {
+        _scrollTarget.value = null
     }
 
     fun setViewerPage(index: Int, entry: SmbEntry) {
         _viewerIndex.value = index
+        lastViewedPath = entry.path.value
     }
 
     fun open(path: SmbPath) {
@@ -651,6 +667,7 @@ class BrowserViewModel(
     }
 
     fun refresh() {
+        synchronized(listingCache) { listingCache.clear() }
         refreshTick.update { it + 1 }
     }
 
@@ -689,8 +706,18 @@ class BrowserViewModel(
         profile = currentProfile
         return try {
             val entries = withContext(Dispatchers.IO) {
-                loaderFor(currentProfile.connection)
-                clients.session(currentProfile.connection).list(path)
+                val cached = synchronized(listingCache) { listingCache[path.value] }
+                if (cached != null) {
+                    cached
+                } else {
+                    loaderFor(currentProfile.connection)
+                    val listed = clients.session(currentProfile.connection).list(path)
+                    synchronized(listingCache) {
+                        if (listingCache.size >= 64) listingCache.clear()
+                        listingCache[path.value] = listed
+                    }
+                    listed
+                }
             }
             val photos = sortEntries(entries.filter { it.isPhoto }, request.sortOrder)
 
