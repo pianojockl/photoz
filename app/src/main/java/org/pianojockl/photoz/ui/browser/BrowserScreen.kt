@@ -1373,7 +1373,7 @@ private fun ContentGrid(
                     style = MaterialTheme.typography.titleLarge,
                 )
                 Spacer(Modifier.height(8.dp))
-                groupJumps.forEach { (label, index) ->
+                groupJumps.forEach { (index, label) ->
                     Text(
                         text = label,
                         style = MaterialTheme.typography.titleMedium,
