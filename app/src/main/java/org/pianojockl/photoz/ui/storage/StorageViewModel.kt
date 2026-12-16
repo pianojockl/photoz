@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.pianojockl.photoz.AppContainer
+import org.pianojockl.photoz.data.db.FolderCoverEntity
 import org.pianojockl.photoz.data.db.OfflineFolderEntity
 import org.pianojockl.photoz.data.offline.OfflineMode
 import org.pianojockl.photoz.data.offline.OfflineState
@@ -30,6 +31,15 @@ class StorageViewModel(private val container: AppContainer) : ViewModel() {
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000),
                 initialValue = emptyList(),
+            )
+
+    val covers: StateFlow<Map<String, FolderCoverEntity>> =
+        container.covers.observeAll()
+            .map { list -> list.associateBy { "${it.shareId}|${it.folder}" } }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = emptyMap(),
             )
 
     val shareLabels: StateFlow<Map<String, String>> = container.settings.profiles

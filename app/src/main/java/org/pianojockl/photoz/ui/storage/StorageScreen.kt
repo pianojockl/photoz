@@ -10,13 +10,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -35,18 +40,21 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.pianojockl.photoz.R
+import org.pianojockl.photoz.data.db.FolderCoverEntity
 import org.pianojockl.photoz.data.db.OfflineFolderEntity
 import org.pianojockl.photoz.data.offline.OfflineMode
 import org.pianojockl.photoz.data.offline.OfflineState
 import org.pianojockl.photoz.data.storage.CacheUsage
 import org.pianojockl.photoz.data.storage.StorageUsage
+import org.pianojockl.photoz.ui.components.FolderCover
 import org.pianojockl.photoz.ui.formatSize
-import org.pianojockl.photoz.ui.theme.PhotozTheme
+import org.pianojockl.photoz.ui.theme.SiftTheme
 
 private enum class ClearTarget { THUMBNAILS, FULL, SHARES, EXIF, OFFLINE }
 
@@ -55,6 +63,7 @@ fun StorageScreen(
     usage: StorageUsage,
     offlineFolders: List<OfflineFolderEntity>,
     shareLabels: Map<String, String>,
+    covers: Map<String, FolderCoverEntity>,
     working: Boolean,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
@@ -71,6 +80,7 @@ fun StorageScreen(
     val totalBytes = usage.cacheBytes + usage.databaseBytes
     val totalLabel = formatSize(totalBytes).ifEmpty { "0 B" }
     val hasOriginals = offlineFolders.any { it.mode == OfflineMode.ORIGINALS }
+    val cacheTotal = usage.cacheBytes.coerceAtLeast(1L)
 
     Scaffold(
         modifier = modifier,
@@ -128,7 +138,9 @@ fun StorageScreen(
             item(key = "thumbnails") {
                 CacheRow(
                     title = stringResource(R.string.storage_thumbnails),
+                    icon = Icons.Default.Image,
                     usage = usage.thumbnails,
+                    fraction = usage.thumbnails.bytes.toFloat() / cacheTotal,
                     enabled = !working,
                     onDelete = { pending = ClearTarget.THUMBNAILS },
                 )
@@ -136,7 +148,9 @@ fun StorageScreen(
             item(key = "full") {
                 CacheRow(
                     title = stringResource(R.string.storage_full),
+                    icon = Icons.Default.Download,
                     usage = usage.fullImages,
+                    fraction = usage.fullImages.bytes.toFloat() / cacheTotal,
                     enabled = !working,
                     onDelete = { pending = ClearTarget.FULL },
                 )
@@ -144,7 +158,9 @@ fun StorageScreen(
             item(key = "shares") {
                 CacheRow(
                     title = stringResource(R.string.storage_shares),
+                    icon = Icons.Default.Share,
                     usage = usage.shares,
+                    fraction = usage.shares.bytes.toFloat() / cacheTotal,
                     enabled = !working,
                     onDelete = { pending = ClearTarget.SHARES },
                 )
@@ -152,7 +168,7 @@ fun StorageScreen(
 
             item(key = "exif") {
                 ListItem(
-                    leadingContent = { Icon(Icons.Default.Download, contentDescription = null) },
+                    leadingContent = { Icon(Icons.Default.Refresh, contentDescription = null) },
                     supportingContent = {
                         Text(
                             stringResource(
@@ -177,6 +193,7 @@ fun StorageScreen(
 
             item(key = "database") {
                 ListItem(
+                    leadingContent = { Icon(Icons.Default.Storage, contentDescription = null) },
                     supportingContent = {
                         Text(
                             if (usage.databaseBytes > 0) {
@@ -209,6 +226,7 @@ fun StorageScreen(
                     OfflineRow(
                         folder = folder,
                         shareLabel = shareLabels[folder.shareId].orEmpty(),
+                        cover = covers["${folder.shareId}|${folder.path}"],
                         onDelete = { pendingFolder = folder },
                     )
                 }
@@ -325,24 +343,35 @@ private fun SectionHeader(text: String) {
 @Composable
 private fun CacheRow(
     title: String,
+    icon: ImageVector,
     usage: CacheUsage,
+    fraction: Float,
     enabled: Boolean,
     onDelete: () -> Unit,
 ) {
     ListItem(
-        leadingContent = { Icon(Icons.Default.Download, contentDescription = null) },
+        leadingContent = { Icon(icon, contentDescription = null) },
         supportingContent = {
-            Text(
-                text = if (usage.isEmpty) {
-                    stringResource(R.string.storage_empty)
-                } else {
-                    stringResource(
-                        R.string.storage_usage,
-                        formatSize(usage.bytes),
-                        usage.files,
+            Column {
+                Text(
+                    text = if (usage.isEmpty) {
+                        stringResource(R.string.storage_empty)
+                    } else {
+                        stringResource(
+                            R.string.storage_usage,
+                            formatSize(usage.bytes),
+                            usage.files,
+                        )
+                    },
+                )
+                if (!usage.isEmpty) {
+                    Spacer(Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { fraction.coerceIn(0f, 1f) },
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                },
-            )
+                }
+            }
         },
         trailingContent = {
             TextButton(onClick = onDelete, enabled = enabled && !usage.isEmpty) {
@@ -358,6 +387,7 @@ private fun CacheRow(
 private fun OfflineRow(
     folder: OfflineFolderEntity,
     shareLabel: String,
+    cover: FolderCoverEntity?,
     onDelete: () -> Unit,
 ) {
     val modeLabel = stringResource(
@@ -381,6 +411,13 @@ private fun OfflineRow(
     ).joinToString(" · ")
 
     ListItem(
+        leadingContent = {
+            FolderCover(
+                cover = cover,
+                modifier = Modifier.size(40.dp),
+                iconicTint = MaterialTheme.colorScheme.primary,
+            )
+        },
         supportingContent = {
             Text(text = detail, maxLines = 2, overflow = TextOverflow.Ellipsis)
         },
@@ -409,7 +446,7 @@ private fun folderLabel(path: String): String {
 @Preview(showBackground = true)
 @Composable
 private fun StorageScreenPreview() {
-    PhotozTheme {
+    SiftTheme {
         StorageScreen(
             usage = StorageUsage(
                 thumbnails = CacheUsage(120_000_000, 420),
@@ -432,6 +469,7 @@ private fun StorageScreenPreview() {
                 ),
             ),
             shareLabels = mapOf("1" to "Pictures"),
+            covers = emptyMap(),
             working = false,
             onBack = {},
             onRefresh = {},

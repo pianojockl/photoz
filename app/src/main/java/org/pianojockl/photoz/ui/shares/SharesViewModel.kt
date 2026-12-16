@@ -8,9 +8,11 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.pianojockl.photoz.AppContainer
+import org.pianojockl.photoz.data.db.FolderCoverEntity
 import org.pianojockl.photoz.data.db.OfflineFolderEntity
 import org.pianojockl.photoz.data.db.WorkspaceEntity
 import org.pianojockl.photoz.data.offline.OfflineState
+import org.pianojockl.photoz.data.settings.RecentFolder
 import org.pianojockl.photoz.data.settings.ShareProfile
 
 class SharesViewModel(private val container: AppContainer) : ViewModel() {
@@ -26,6 +28,22 @@ class SharesViewModel(private val container: AppContainer) : ViewModel() {
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = emptyList(),
     )
+
+    val recentFolders: StateFlow<List<RecentFolder>> = container.settings.recentFolders.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = emptyList(),
+    )
+
+    /** User-chosen folder covers keyed by "shareId|folder". */
+    val covers: StateFlow<Map<String, FolderCoverEntity>> =
+        container.covers.observeAll()
+            .map { list -> list.associateBy { "${it.shareId}|${it.folder}" } }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = emptyMap(),
+            )
 
     /** Offline records keyed by "shareId|path". */
     val offline: StateFlow<Map<String, OfflineFolderEntity>> =
@@ -44,6 +62,7 @@ class SharesViewModel(private val container: AppContainer) : ViewModel() {
     fun deleteShare(id: String) {
         viewModelScope.launch {
             container.settings.deleteProfile(id)
+            container.covers.clearShare(id)
         }
     }
 

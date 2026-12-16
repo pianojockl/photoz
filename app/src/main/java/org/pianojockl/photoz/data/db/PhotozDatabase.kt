@@ -11,8 +11,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         PhotoExifEntity::class,
         WorkspaceEntity::class,
         OfflineFolderEntity::class,
+        FolderCoverEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class PhotozDatabase : RoomDatabase() {
@@ -20,6 +21,7 @@ abstract class PhotozDatabase : RoomDatabase() {
     abstract fun photoExifDao(): PhotoExifDao
     abstract fun workspaceDao(): WorkspaceDao
     abstract fun offlineFolderDao(): OfflineFolderDao
+    abstract fun folderCoverDao(): FolderCoverDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -82,6 +84,22 @@ abstract class PhotozDatabase : RoomDatabase() {
                 // Drop the derived index; it is rebuilt on demand from ranged
                 // EXIF header reads and no user data lives here.
                 database.execSQL("DELETE FROM `photo_exif`")
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `folder_covers` (" +
+                        "`shareId` TEXT NOT NULL, " +
+                        "`folder` TEXT NOT NULL, " +
+                        "`photoPath` TEXT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`sizeBytes` INTEGER NOT NULL, " +
+                        "`modifiedAt` INTEGER NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`shareId`, `folder`))",
+                )
             }
         }
     }

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Photoz</string>
+    <string name="app_name">Sift</string>
 
     <string name="action_back">Back</string>
     <string name="action_refresh">Refresh</string>
@@ -207,4 +207,58 @@
     <string name="storage_clear_exif_text">Grouping, filters by camera data and the mixed-orientation layout rebuild the index when needed. Ratings and review marks are kept.</string>
     <string name="storage_clear_offline_title">Delete all offline originals?</string>
     <string name="storage_clear_offline_text">Original JPEGs kept for offline use are removed. Ratings, review marks and preview folders stay.</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_open">Settings</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme_mode">Theme</string>
+    <string name="theme_system">Follow system (Latte / Mocha)</string>
+    <string name="theme_latte">Latte (light)</string>
+    <string name="theme_mocha">Mocha (dark)</string>
+    <string name="theme_macchiato">Macchiato (dark)</string>
+    <string name="theme_frappe">Frappé (dark)</string>
+    <string name="settings_accent">Accent colour</string>
+    <string name="accent_mauve">Mauve</string>
+    <string name="accent_teal">Teal</string>
+    <string name="accent_sky">Sky</string>
+    <string name="accent_green">Green</string>
+    <string name="accent_peach">Peach</string>
+    <string name="accent_pink">Pink</string>
+    <string name="accent_lavender">Lavender</string>
+    <string name="accent_rosewater">Rosewater</string>
+    <string name="accent_flamingo">Flamingo</string>
+    <string name="settings_storage">Storage &amp; cache</string>
+    <string name="settings_storage_desc">Cached previews, offline copies and the EXIF index</string>
+    <string name="settings_about">About</string>
+    <string name="settings_version">Version %1$s</string>
+    <string name="settings_about_body">Sift reviews JPEGs stored on your SMB shares and hands originals to Snapseed without touching their metadata. Your photos never leave your network or device unless you share or export them.</string>
+
+    <string name="home_recent">Recent folders</string>
+    <string name="home_pinned">Pinned folders</string>
+    <string name="home_no_pinned">Pin a folder from the gallery menu to keep it here.</string>
+    <string name="home_chip_previews">Previews · %1$d</string>
+    <string name="home_chip_originals">Originals · %1$s</string>
+    <string name="home_chip_downloading">Downloading %1$d / %2$d</string>
+    <string name="home_chip_failed">Download failed</string>
+    <string name="home_chip_offline_previews">%1$d previews offline</string>
+    <string name="home_chip_offline_originals">%1$s offline</string>
+    <string name="home_chip_offline_downloading">Offline download %1$d / %2$d</string>
+    <string name="home_chip_offline_failed">Offline download failed</string>
+    <string name="home_shares_offline_count">%1$d offline</string>
+    <string name="home_continue">Continue</string>
+
+    <string name="cover_set">Folder cover updated</string>
+    <string name="cover_set_action">Set as folder cover</string>
+    <string name="cover_clear_action">Remove folder cover</string>
+    <string name="archive_divider">Archived</string>
+
+    <string name="action_undo">Undo</string>
+    <string name="undo_folders_archived">Archived %1$d folders</string>
+    <string name="undo_folders_unarchived">Unarchived %1$d folders</string>
+    <string name="undo_ratings_updated">Updated %1$d photos</string>
+
+    <string name="organize_view">View &amp; organize</string>
+    <string name="organize_sheet_title">View &amp; organize</string>
+    <string name="viewer_more">More</string>
+    <string name="viewer_info_short">Info</string>
 </resources>

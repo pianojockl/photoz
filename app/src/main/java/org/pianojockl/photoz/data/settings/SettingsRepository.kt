@@ -18,6 +18,14 @@ import org.pianojockl.photoz.data.smb.SmbConnection
 
 private val Context.settingsDataStore by preferencesDataStore(name = "photoz.settings")
 
+/** A folder opened recently, shown on the home screen. */
+data class RecentFolder(
+    val shareId: String,
+    val path: String,
+    val label: String,
+    val openedAt: Long = 0L,
+)
+
 class SettingsRepository(context: Context) {
 
     private val store = context.applicationContext.settingsDataStore
@@ -52,6 +60,18 @@ class SettingsRepository(context: Context) {
 
     val hideArchivedFolders: Flow<Boolean> = store.data.map { prefs ->
         prefs[KEY_HIDE_ARCHIVED] ?: false
+    }
+
+    val themeMode: Flow<AppThemeMode> = store.data.map { prefs ->
+        AppThemeMode.fromStorage(prefs[KEY_THEME_MODE])
+    }
+
+    val accent: Flow<AppAccent> = store.data.map { prefs ->
+        AppAccent.fromStorage(prefs[KEY_ACCENT])
+    }
+
+    val recentFolders: Flow<List<RecentFolder>> = store.data.map { prefs ->
+        decodeRecent(prefs[KEY_RECENT_FOLDERS])
     }
 
     suspend fun profile(id: String): ShareProfile? =
@@ -126,6 +146,47 @@ class SettingsRepository(context: Context) {
         }
     }
 
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        store.edit { prefs ->
+            prefs[KEY_THEME_MODE] = mode.name
+        }
+    }
+
+    suspend fun setAccent(accent: AppAccent) {
+        store.edit { prefs ->
+            prefs[KEY_ACCENT] = accent.name
+        }
+    }
+
+    /** Remembers a folder as most recently opened, keeping at most 8 entries. */
+    suspend fun recordRecent(shareId: String, path: String, label: String) {
+        writeMutex.withLock {
+            val current = decodeRecent(store.data.first()[KEY_RECENT_FOLDERS])
+            val updated = (listOf(
+                RecentFolder(
+                    shareId = shareId,
+                    path = path,
+                    label = label,
+                    openedAt = System.currentTimeMillis(),
+                ),
+            ) + current.filterNot { it.shareId == shareId && it.path == path }).take(MAX_RECENT)
+            val array = JSONArray()
+            updated.forEach { entry ->
+                array.put(
+                    JSONObject().apply {
+                        put("shareId", entry.shareId)
+                        put("path", entry.path)
+                        put("label", entry.label)
+                        put("openedAt", entry.openedAt)
+                    },
+                )
+            }
+            store.edit { prefs ->
+                prefs[KEY_RECENT_FOLDERS] = array.toString()
+            }
+        }
+    }
+
     suspend fun clear() {
         store.edit { it.clear() }
     }
@@ -158,6 +219,29 @@ class SettingsRepository(context: Context) {
         if (!profile.connection.guest && profile.connection.password.isNotEmpty()) {
             put("password", CredentialCipher.encrypt(profile.connection.password))
         }
+    }
+
+    private fun decodeRecent(json: String?): List<RecentFolder> {
+        if (json.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(json)
+            buildList {
+                for (index in 0 until array.length()) {
+                    val obj = array.optJSONObject(index) ?: continue
+                    val shareId = obj.optString("shareId")
+                    val path = obj.optString("path")
+                    if (shareId.isBlank() || path.isBlank()) continue
+                    add(
+                        RecentFolder(
+                            shareId = shareId,
+                            path = path,
+                            label = obj.optString("label"),
+                            openedAt = obj.optLong("openedAt", 0L),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 
     private fun decodeProfiles(json: String): List<ShareProfile> = runCatching {
@@ -213,6 +297,7 @@ class SettingsRepository(context: Context) {
 
     private companion object {
         const val LEGACY_ID = "legacy"
+        const val MAX_RECENT = 8
 
         fun archiveKey(shareId: String, path: String): String = "$shareId|$path"
 
@@ -224,6 +309,9 @@ class SettingsRepository(context: Context) {
         val KEY_THUMBNAIL_SHAPE = stringPreferencesKey("thumbnailShape")
         val KEY_ARCHIVED_FOLDERS = stringSetPreferencesKey("archivedFolders")
         val KEY_HIDE_ARCHIVED = booleanPreferencesKey("hideArchivedFolders")
+        val KEY_THEME_MODE = stringPreferencesKey("themeMode")
+        val KEY_ACCENT = stringPreferencesKey("accent")
+        val KEY_RECENT_FOLDERS = stringPreferencesKey("recentFolders")
 
         val KEY_LEGACY_HOST = stringPreferencesKey("host")
         val KEY_LEGACY_SHARE = stringPreferencesKey("share")

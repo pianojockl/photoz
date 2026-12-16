@@ -6,7 +6,6 @@ import org.pianojockl.photoz.data.db.PhotoDao
 import org.pianojockl.photoz.data.db.PhotoEntity
 import org.pianojockl.photoz.data.db.PhotoState
 import org.pianojockl.photoz.data.db.Rating
-import org.pianojockl.photoz.data.db.ReviewStatus
 import org.pianojockl.photoz.data.smb.SmbEntry
 
 /**
@@ -19,10 +18,6 @@ class PhotoStore(private val dao: PhotoDao) {
         dao.observeFolder(shareId, folder).map { photos ->
             photos.associate { photo -> photo.path to PhotoState(photo.status, photo.rating) }
         }
-
-    suspend fun markShared(shareId: String, entry: SmbEntry) = update(shareId, entry) { photo ->
-        if (photo.status == ReviewStatus.DONE) photo else photo.copy(status = ReviewStatus.SHARED)
-    }
 
     suspend fun setRating(shareId: String, entry: SmbEntry, rating: Rating) =
         update(shareId, entry) { photo ->

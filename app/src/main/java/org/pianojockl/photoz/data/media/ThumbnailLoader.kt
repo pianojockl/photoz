@@ -104,12 +104,7 @@ class ThumbnailLoader(
         return bitmap
     }
 
-    private fun cacheKey(entry: SmbEntry): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val material = "$shareId|${entry.path.value}|${entry.sizeBytes}|${entry.modifiedAt}|v2"
-        return digest.digest(material.toByteArray(Charsets.UTF_8))
-            .joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
-    }
+    private fun cacheKey(entry: SmbEntry): String = cacheKeyFor(shareId, entry)
 
     private fun cacheFile(key: String): File =
         File(File(baseDir, key.substring(0, 2)), "$key.webp")
@@ -130,6 +125,30 @@ class ThumbnailLoader(
         /** Drops decoded previews after the on-disk thumbnail cache is cleared. */
         fun clearMemoryCache() {
             memoryCache.evictAll()
+        }
+
+        private fun cacheKeyFor(shareId: String, entry: SmbEntry): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val material = "$shareId|${entry.path.value}|${entry.sizeBytes}|${entry.modifiedAt}|v2"
+            return digest.digest(material.toByteArray(Charsets.UTF_8))
+                .joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+        }
+
+        /**
+         * Loads a preview only if it is already cached on disk or in memory.
+         * Used for folder covers on screens without an SMB connection (home).
+         */
+        fun cachedThumbnail(context: Context, shareId: String, entry: SmbEntry): Bitmap? {
+            val key = cacheKeyFor(shareId, entry)
+            memoryCache.get(key)?.let { return it }
+            val file = File(
+                File(File(context.filesDir, "thumbnails/$shareId"), key.substring(0, 2)),
+                "$key.webp",
+            )
+            if (!file.isFile) return null
+            return runCatching { BitmapFactory.decodeFile(file.absolutePath) }
+                .getOrNull()
+                ?.also { memoryCache.put(key, it) }
         }
     }
 }

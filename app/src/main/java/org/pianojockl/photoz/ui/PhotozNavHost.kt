@@ -29,6 +29,8 @@ import org.pianojockl.photoz.ui.shares.ShareEditScreen
 import org.pianojockl.photoz.ui.shares.ShareEditViewModel
 import org.pianojockl.photoz.ui.shares.SharesScreen
 import org.pianojockl.photoz.ui.shares.SharesViewModel
+import org.pianojockl.photoz.ui.settings.SettingsScreen
+import org.pianojockl.photoz.ui.settings.SettingsViewModel
 import org.pianojockl.photoz.ui.storage.StorageScreen
 import org.pianojockl.photoz.ui.storage.StorageViewModel
 
@@ -50,22 +52,52 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val viewModel: SharesViewModel = viewModel(factory = factory)
             val profiles by viewModel.profiles.collectAsStateWithLifecycle()
             val workspaces by viewModel.workspaces.collectAsStateWithLifecycle()
+            val recent by viewModel.recentFolders.collectAsStateWithLifecycle()
             val offline by viewModel.offline.collectAsStateWithLifecycle()
+            val covers by viewModel.covers.collectAsStateWithLifecycle()
 
             SharesScreen(
                 profiles = profiles,
                 workspaces = workspaces,
+                recent = recent,
                 offline = offline,
+                covers = covers,
                 onOpen = { profile -> navController.navigate("browse/${profile.id}") },
                 onOpenWorkspace = { workspace ->
                     navController.navigate(
                         "browse/${workspace.shareId}?$ARG_PATH=${encodePath(workspace.path)}",
                     )
                 },
+                onOpenRecent = { folder ->
+                    navController.navigate(
+                        "browse/${folder.shareId}?$ARG_PATH=${encodePath(folder.path)}",
+                    )
+                },
                 onAdd = { navController.navigate(ROUTE_EDIT) },
                 onEdit = { profile -> navController.navigate("edit/${profile.id}") },
                 onDelete = { profile -> viewModel.deleteShare(profile.id) },
                 onUnpin = { workspace -> viewModel.unpin(workspace.shareId, workspace.path) },
+                onOpenStorage = { navController.navigate(ROUTE_STORAGE) },
+                onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+            )
+        }
+
+        composable(ROUTE_SETTINGS) {
+            val factory = remember(container) {
+                viewModelFactory {
+                    initializer { SettingsViewModel(container) }
+                }
+            }
+            val viewModel: SettingsViewModel = viewModel(factory = factory)
+            val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val accent by viewModel.accent.collectAsStateWithLifecycle()
+
+            SettingsScreen(
+                themeMode = themeMode,
+                accent = accent,
+                onBack = { navController.popBackStack() },
+                onThemeMode = viewModel::setThemeMode,
+                onAccent = viewModel::setAccent,
                 onOpenStorage = { navController.navigate(ROUTE_STORAGE) },
             )
         }
@@ -80,12 +112,14 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val usage by viewModel.usage.collectAsStateWithLifecycle()
             val offlineFolders by viewModel.offlineFolders.collectAsStateWithLifecycle()
             val shareLabels by viewModel.shareLabels.collectAsStateWithLifecycle()
+            val covers by viewModel.covers.collectAsStateWithLifecycle()
             val working by viewModel.working.collectAsStateWithLifecycle()
 
             StorageScreen(
                 usage = usage,
                 offlineFolders = offlineFolders,
                 shareLabels = shareLabels,
+                covers = covers,
                 working = working,
                 onBack = { navController.popBackStack() },
                 onRefresh = viewModel::refresh,
@@ -190,7 +224,8 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onRateAll = viewModel::rateAll,
                 onExport = viewModel::export,
                 onShare = viewModel::prepareShare,
-                onShared = viewModel::markShared,
+                onSetCover = viewModel::setCover,
+                onClearCover = viewModel::clearCover,
                 onGroupChange = viewModel::setGroupBy,
                 onIndexFolder = viewModel::indexFolder,
                 onCancelIndex = viewModel::cancelIndex,
@@ -211,6 +246,7 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onToggleSelectAllFolders = viewModel::toggleSelectAllFolders,
                 onClearFolderSelection = viewModel::clearFolderSelection,
                 onArchiveFolders = viewModel::archiveFolders,
+                onUndoLast = viewModel::undoLast,
                 onToggleHideArchived = viewModel::toggleHideArchived,
             )
         }
@@ -287,6 +323,7 @@ private const val ARG_PATH = "path"
 
 private const val ROUTE_SHARES = "shares"
 private const val ROUTE_STORAGE = "storage"
+private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_BROWSE = "browse/{$ARG_SHARE_ID}?$ARG_PATH={$ARG_PATH}"
 private const val ROUTE_EDIT = "edit"
 private const val ROUTE_EDIT_EXISTING = "edit/{$ARG_PROFILE_ID}"

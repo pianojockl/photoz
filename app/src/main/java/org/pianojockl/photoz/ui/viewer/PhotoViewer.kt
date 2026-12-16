@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -17,6 +18,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -25,15 +28,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,15 +56,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -66,11 +77,14 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.pianojockl.photoz.R
+import org.pianojockl.photoz.data.db.PhotoExifEntity
 import org.pianojockl.photoz.data.db.PhotoState
 import org.pianojockl.photoz.data.db.Rating
 import org.pianojockl.photoz.data.media.PhotoExif
 import org.pianojockl.photoz.data.smb.SmbEntry
 import java.io.File
+import java.util.Locale
+import kotlin.math.roundToInt
 
 private val KeeperColor = Color(0xFFFFC857)
 private val RejectColor = Color(0xFFFF7A7A)
@@ -81,11 +95,13 @@ fun PhotoViewer(
     photos: List<SmbEntry>,
     initialIndex: Int,
     reviews: Map<String, PhotoState>,
+    exif: Map<String, PhotoExifEntity>,
     onClose: () -> Unit,
     onPageChange: (Int, SmbEntry) -> Unit,
     onRate: (SmbEntry, Rating) -> Unit,
     onShare: suspend (SmbEntry) -> File?,
-    onShared: (SmbEntry) -> Unit,
+    onSetCover: (SmbEntry) -> Unit,
+    onClearCover: (SmbEntry) -> Unit,
     loadExif: suspend (SmbEntry) -> PhotoExif?,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
     loadFullImage: suspend (SmbEntry) -> Bitmap?,
@@ -98,10 +114,13 @@ fun PhotoViewer(
         pageCount = { photos.size },
     )
     var zoomed by remember { mutableStateOf(false) }
+    var chromeVisible by remember { mutableStateOf(true) }
     var sharing by remember { mutableStateOf(false) }
     var infoEntry by remember { mutableStateOf<SmbEntry?>(null) }
+    var menuOpen by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(pagerState.currentPage) {
@@ -129,7 +148,6 @@ fun PhotoViewer(
                 Toast.makeText(context, R.string.share_failed, Toast.LENGTH_SHORT).show()
             } else {
                 runCatching { launchShare(context, file) }
-                    .onSuccess { onShared(entry) }
                     .onFailure {
                         Toast.makeText(context, R.string.share_failed, Toast.LENGTH_SHORT).show()
                     }
@@ -142,39 +160,74 @@ fun PhotoViewer(
     val review = currentEntry?.let { reviews[it.path.value] } ?: PhotoState()
 
     Surface(modifier = modifier.fillMaxSize(), color = Color.Black) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onClose) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = stringResource(R.string.action_close),
-                        tint = Color.White,
+        Column(modifier = Modifier.fillMaxSize()) {
+            if (chromeVisible) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onClose) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.action_close),
+                            tint = Color.White,
+                        )
+                    }
+                    Text(
+                        text = currentEntry?.name.orEmpty(),
+                        color = Color.White,
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    Text(
+                        text = "${pagerState.currentPage + 1} / ${photos.size}",
+                        color = Color.White.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = stringResource(R.string.viewer_more),
+                                tint = Color.White,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.cover_set_action)) },
+                                onClick = {
+                                    menuOpen = false
+                                    currentEntry?.let { entry ->
+                                        onSetCover(entry)
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        Toast.makeText(
+                                            context,
+                                            R.string.cover_set,
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.cover_clear_action)) },
+                                onClick = {
+                                    menuOpen = false
+                                    currentEntry?.let { onClearCover(it) }
+                                },
+                            )
+                        }
+                    }
                 }
-                Text(
-                    text = currentEntry?.name.orEmpty(),
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    text = "${pagerState.currentPage + 1} / ${photos.size}",
-                    color = Color.White.copy(alpha = 0.7f),
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(end = 16.dp),
-                )
+                ExifStrip(entry = currentEntry, exif = currentEntry?.let { exif[it.path.value] })
             }
 
             HorizontalPager(
@@ -187,25 +240,30 @@ fun PhotoViewer(
                     loadThumbnail = loadThumbnail,
                     loadFullImage = loadFullImage,
                     onZoomChanged = { zoomed = it },
+                    onTap = { chromeVisible = !chromeVisible },
                 )
             }
 
-            ViewerActions(
-                review = review,
-                sharing = sharing,
-                onKeeper = {
-                    currentEntry?.let {
-                        onRate(it, if (review.rating == Rating.KEEPER) Rating.NONE else Rating.KEEPER)
-                    }
-                },
-                onReject = {
-                    currentEntry?.let {
-                        onRate(it, if (review.rating == Rating.REJECT) Rating.NONE else Rating.REJECT)
-                    }
-                },
-                onInfo = { infoEntry = currentEntry },
-                onShare = { currentEntry?.let { share(it) } },
-            )
+            if (chromeVisible) {
+                ViewerActions(
+                    review = review,
+                    sharing = sharing,
+                    onKeeper = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        currentEntry?.let {
+                            onRate(it, if (review.rating == Rating.KEEPER) Rating.NONE else Rating.KEEPER)
+                        }
+                    },
+                    onReject = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        currentEntry?.let {
+                            onRate(it, if (review.rating == Rating.REJECT) Rating.NONE else Rating.REJECT)
+                        }
+                    },
+                    onInfo = { infoEntry = currentEntry },
+                    onShare = { currentEntry?.let { share(it) } },
+                )
+            }
         }
     }
 
@@ -217,6 +275,36 @@ fun PhotoViewer(
         )
     }
 }
+
+@Composable
+private fun ExifStrip(entry: SmbEntry?, exif: PhotoExifEntity?) {
+    if (entry == null || exif == null) return
+    val parts = buildList {
+        exif.iso?.let { add("ISO $it") }
+        exif.aperture?.let { add("f/" + formatAperture(it)) }
+        exif.shutter?.let { add(formatShutter(it)) }
+        exif.focalLength?.let { add(String.format(Locale.US, "%.0f mm", it)) }
+    }
+    if (parts.isEmpty()) return
+    Text(
+        text = parts.joinToString("  ·  "),
+        color = Color.White.copy(alpha = 0.82f),
+        style = MaterialTheme.typography.labelSmall,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+    )
+}
+
+private fun formatAperture(value: Double): String =
+    if (value % 1.0 == 0.0) value.roundToInt().toString() else String.format(Locale.US, "%.1f", value)
+
+private fun formatShutter(seconds: Double): String =
+    if (seconds >= 1.0) {
+        String.format(Locale.US, "%.1f s", seconds)
+    } else {
+        "1/${(1.0 / seconds).roundToInt()} s"
+    }
 
 @Composable
 private fun ViewerActions(
@@ -233,46 +321,74 @@ private fun ViewerActions(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .navigationBarsPadding()
+            .padding(horizontal = 12.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(onClick = onKeeper) {
+        ViewerActionButton(
+            icon = if (keeper) Icons.Default.Star else Icons.Default.StarBorder,
+            label = stringResource(R.string.selection_keeper),
+            tint = if (keeper) KeeperColor else Color.White,
+            onClick = onKeeper,
+        )
+        ViewerActionButton(
+            icon = Icons.Default.Block,
+            label = stringResource(R.string.selection_reject),
+            tint = if (reject) RejectColor else Color.White,
+            onClick = onReject,
+        )
+        ViewerActionButton(
+            icon = Icons.Default.Info,
+            label = stringResource(R.string.viewer_info_short),
+            tint = Color.White,
+            onClick = onInfo,
+        )
+        ViewerActionButton(
+            icon = Icons.Default.Share,
+            label = stringResource(R.string.action_share),
+            tint = Color.White,
+            onClick = onShare,
+            loading = sharing,
+        )
+    }
+}
+
+@Composable
+private fun ViewerActionButton(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    onClick: () -> Unit,
+    loading: Boolean = false,
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(enabled = !loading, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (loading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(24.dp),
+                color = Color.White,
+                strokeWidth = 2.dp,
+            )
+        } else {
             Icon(
-                imageVector = if (keeper) Icons.Default.Star else Icons.Default.StarBorder,
-                contentDescription = stringResource(R.string.rate_keeper),
-                tint = if (keeper) KeeperColor else Color.White,
+                imageVector = icon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(26.dp),
             )
         }
-        IconButton(onClick = onReject) {
-            Icon(
-                imageVector = Icons.Default.Block,
-                contentDescription = stringResource(R.string.rate_reject),
-                tint = if (reject) RejectColor else Color.White,
-            )
-        }
-        IconButton(onClick = onInfo) {
-            Icon(
-                imageVector = Icons.Default.Info,
-                contentDescription = stringResource(R.string.action_info),
-                tint = Color.White,
-            )
-        }
-        IconButton(onClick = onShare, enabled = !sharing) {
-            if (sharing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    color = Color.White,
-                    strokeWidth = 2.dp,
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Default.Share,
-                    contentDescription = stringResource(R.string.action_share),
-                    tint = Color.White,
-                )
-            }
-        }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            color = Color.White.copy(alpha = 0.85f),
+            style = MaterialTheme.typography.labelSmall,
+        )
     }
 }
 
@@ -282,6 +398,7 @@ private fun ViewerPage(
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
     loadFullImage: suspend (SmbEntry) -> Bitmap?,
     onZoomChanged: (Boolean) -> Unit,
+    onTap: () -> Unit,
 ) {
     var fullImageFailed by remember(entry.path.value) { mutableStateOf(false) }
     val full by produceState<Bitmap?>(
@@ -309,6 +426,7 @@ private fun ViewerPage(
             ZoomableImage(
                 bitmap = image,
                 onZoomChanged = onZoomChanged,
+                onTap = onTap,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -337,12 +455,14 @@ private fun ViewerPage(
 private fun ZoomableImage(
     bitmap: Bitmap,
     onZoomChanged: (Boolean) -> Unit,
+    onTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var scale by remember(bitmap) { mutableFloatStateOf(1f) }
     var offset by remember(bitmap) { mutableStateOf(Offset.Zero) }
     var animation by remember(bitmap) { mutableStateOf<Job?>(null) }
     val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
 
     LaunchedEffect(scale) {
         onZoomChanged(scale > 1.01f)
@@ -352,7 +472,9 @@ private fun ZoomableImage(
         modifier = modifier
             .pointerInput(bitmap) {
                 detectTapGestures(
+                    onTap = { onTap() },
                     onDoubleTap = { tap ->
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         val targetScale = if (scale > 1.01f) 1f else DOUBLE_TAP_SCALE
                         val center = Offset(size.width / 2f, size.height / 2f)
                         val targetOffset = if (targetScale == 1f) {

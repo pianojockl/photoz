@@ -1,6 +1,6 @@
-# Photoz
+# Sift
 
-An Android app for reviewing photos that live on an SMB share — built for one
+Sift is an Android app for reviewing photos that live on an SMB share — built for one
 specific workflow: browse JPEGs from a camera on a home NAS, pick the good
 shots, and hand them to Snapseed with **all EXIF/GPS data intact**.
 
@@ -8,7 +8,7 @@ shots, and hand them to Snapseed with **all EXIF/GPS data intact**.
 
 File managers like Material Files can open an SMB share, but they decode and
 transfer the full image every time, so a 5–10 MB JPEG takes seconds to appear.
-Photoz is built around a thumbnail cache:
+Sift is built around a thumbnail cache:
 
 - The grid uses the JPEG's **embedded preview** (640×424, ~200 KB) read with
   SMB ranged reads instead of downloading the whole file (~25× less data).
@@ -23,19 +23,19 @@ Photoz is built around a thumbnail cache:
 - [x] Recursive folder browser with sorting
 - [x] Thumbnail grid using embedded-preview ranged reads
 - [x] Grid layout: 2–4 columns, square / 3:2 / whole-photo / mixed-orientation tiles
-- [x] Full-screen viewer with pinch zoom, pan and double-tap zoom
+- [x] Full-screen viewer with pinch zoom, pan, double-tap zoom, immersive mode and EXIF strip
 - [x] Share originals to Snapseed without re-encoding (metadata preserved)
-- [x] Review status: shared / done (drives the done checks)
 - [x] Star (keeper) and reject marks
 - [x] Multi-select with long press: rate or reject in bulk, or export the originals
 - [x] EXIF sheet (exposure, focus, camera, GPS)
 - [x] Group a folder by ISO, aperture, shutter, focal length, lens or date
-- [x] Pinned workspaces and offline folders (previews or originals)
+- [x] Pinned workspaces, recent folders and offline folders (previews or originals)
+- [x] Catppuccin theming (Latte / Mocha follow-system, Macchiato, Frappé) with selectable accents
+- [x] Folder covers, archive undo, filter chips and bottom-sheet view options
 - [x] Long-press a folder to choose previews, originals or remove its offline copy
 - [x] Archive folders (multi-select or single, sorted below a divider, optionally hidden) and a gallery scrollbar
 - [x] Storage overview: cache sizes and per-part deletion (thumbnails, full-size, shares, EXIF index)
 - [x] Filters: all photos, keepers, rejects
-- [ ] Automatic "done" detection from the Snapseed output folder
 
 ## Building
 
@@ -44,15 +44,11 @@ an APK on the [releases page](https://github.com/pianojockl/photoz/releases);
 open it on the phone and install, or:
 
 ```sh
-gh release download v0.2.1 --pattern '*.apk'
-adb install -r photoz-0.2.1-debug.apk
+gh release download v0.14.0 --pattern '*.apk'
+adb install -r photoz-0.14.0-debug.apk
 ```
 
-Untagged builds are also available as the `photoz-debug` workflow artifact:
-
-```sh
-gh run download --name photoz-debug
-```
+Untagged builds are also available as the `photoz-debug` workflow artifact.
 
 The debug signing key is cached in CI, so updates install over an existing
 build.

@@ -42,6 +42,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.itemsIndexed
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,6 +72,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -79,9 +81,14 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
@@ -94,6 +101,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,6 +112,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -112,6 +121,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.pianojockl.photoz.R
 import kotlinx.coroutines.launch
+import org.pianojockl.photoz.data.db.FolderCoverEntity
 import org.pianojockl.photoz.data.db.OfflineFolderEntity
 import org.pianojockl.photoz.data.db.PhotoExifEntity
 import org.pianojockl.photoz.data.db.PhotoState
@@ -126,10 +136,11 @@ import org.pianojockl.photoz.data.settings.SortOrder
 import org.pianojockl.photoz.data.settings.ThumbnailShape
 import org.pianojockl.photoz.data.smb.SmbEntry
 import org.pianojockl.photoz.data.smb.SmbPath
+import org.pianojockl.photoz.ui.components.FolderCover
 import org.pianojockl.photoz.ui.formatDate
 import org.pianojockl.photoz.ui.formatSize
 import org.pianojockl.photoz.ui.viewer.PhotoViewer
-import org.pianojockl.photoz.ui.theme.PhotozTheme
+import org.pianojockl.photoz.ui.theme.SiftTheme
 import java.io.File
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -161,7 +172,8 @@ fun BrowserScreen(
     onRateAll: (List<SmbEntry>, Rating) -> Unit,
     onExport: (List<SmbEntry>, Uri) -> Unit,
     onShare: suspend (SmbEntry) -> File?,
-    onShared: (SmbEntry) -> Unit,
+    onSetCover: (SmbEntry) -> Unit,
+    onClearCover: (SmbEntry) -> Unit,
     onGroupChange: (GroupBy) -> Unit,
     onIndexFolder: () -> Unit,
     onCancelIndex: () -> Unit,
@@ -182,6 +194,7 @@ fun BrowserScreen(
     onToggleSelectAllFolders: () -> Unit,
     onClearFolderSelection: () -> Unit,
     onArchiveFolders: (List<SmbEntry>, Boolean) -> Unit,
+    onUndoLast: () -> Unit,
     onToggleHideArchived: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -189,7 +202,7 @@ fun BrowserScreen(
         state.visiblePhotos
     }
     var offlineDialog by remember { mutableStateOf(false) }
-    var gridDialog by remember { mutableStateOf(false) }
+    var organizeSheet by remember { mutableStateOf(false) }
     var offlineFolder by remember { mutableStateOf<SmbEntry?>(null) }
     val selection = state.selection
     val selecting = state.selecting
@@ -200,6 +213,21 @@ fun BrowserScreen(
     val selectedFolders = { state.folders.filter { it.path.value in folderSelection } }
 
     val context = LocalContext.current
+    val resources = LocalResources.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+    fun showUndo(message: String) {
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = resources.getString(R.string.action_undo),
+                duration = SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) onUndoLast()
+        }
+    }
+
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -219,6 +247,7 @@ fun BrowserScreen(
     Box(modifier = modifier.fillMaxSize()) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             if (selectingFolders) {
                 SelectionTopBar(
@@ -260,16 +289,13 @@ fun BrowserScreen(
                     }
                 },
                 actions = {
-                    FilterMenu(current = state.filter, onSelect = onFilterChange)
-                    GroupMenu(current = state.groupBy, onSelect = onGroupChange)
-                    SortMenu(current = state.sortOrder, onSelect = onSortChange)
                     MoreMenu(
                         isPinned = state.isPinned,
                         hideArchived = state.hideArchived,
                         onRefresh = onRefresh,
                         onTogglePin = onTogglePin,
                         onToggleHideArchived = onToggleHideArchived,
-                        onGrid = { gridDialog = true },
+                        onOrganize = { organizeSheet = true },
                         onOffline = { offlineDialog = true },
                     )
                 },
@@ -280,15 +306,25 @@ fun BrowserScreen(
             if (selectingFolders) {
                 FolderSelectionActions(
                     selectedCount = folderSelection.size,
-                    onArchive = { onArchiveFolders(selectedFolders(), true) },
-                    onUnarchive = { onArchiveFolders(selectedFolders(), false) },
+                    onArchive = {
+                        val folders = selectedFolders()
+                        onArchiveFolders(folders, true)
+                        showUndo(resources.getString(R.string.undo_folders_archived, folders.size))
+                    },
+                    onUnarchive = {
+                        val folders = selectedFolders()
+                        onArchiveFolders(folders, false)
+                        showUndo(resources.getString(R.string.undo_folders_unarchived, folders.size))
+                    },
                     onOffline = { selectedFolders().singleOrNull()?.let { offlineFolder = it } },
                 )
             } else if (selecting) {
                 SelectionActions(
                     onRate = { rating ->
-                        onRateAll(selectedPhotos(), rating)
+                        val photos = selectedPhotos()
+                        onRateAll(photos, rating)
                         onClearSelection()
+                        showUndo(resources.getString(R.string.undo_ratings_updated, photos.size))
                     },
                     onExport = { exportLauncher.launch(null) },
                 )
@@ -321,6 +357,7 @@ fun BrowserScreen(
                     onCancelIndex = onCancelIndex,
                     onOfflineCancel = onOfflineCancel,
                     onFolderSelect = onToggleFolderSelect,
+                    onFilterChange = onFilterChange,
                     loadThumbnail = loadThumbnail,
                 )
             }
@@ -337,7 +374,9 @@ fun BrowserScreen(
             onPageChange = onViewerPageChange,
             onRate = onRate,
             onShare = onShare,
-            onShared = onShared,
+            onSetCover = onSetCover,
+            onClearCover = onClearCover,
+            exif = state.exif,
             loadExif = loadExif,
             loadThumbnail = loadThumbnail,
             loadFullImage = loadFullImage,
@@ -376,13 +415,17 @@ fun BrowserScreen(
         )
     }
 
-    if (gridDialog) {
-        GridDialog(
+    if (organizeSheet) {
+        OrganizeSheet(
+            sortOrder = state.sortOrder,
+            groupBy = state.groupBy,
             columns = state.columns,
             shape = state.thumbnailShape,
+            onSort = onSortChange,
+            onGroup = onGroupChange,
             onColumns = onColumnsChange,
             onShape = onThumbnailShapeChange,
-            onDismiss = { gridDialog = false },
+            onDismiss = { organizeSheet = false },
         )
     }
     }
@@ -432,7 +475,7 @@ private fun MoreMenu(
     onRefresh: () -> Unit,
     onTogglePin: () -> Unit,
     onToggleHideArchived: () -> Unit,
-    onGrid: () -> Unit,
+    onOrganize: () -> Unit,
     onOffline: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -481,11 +524,11 @@ private fun MoreMenu(
                 },
             )
             DropdownMenuItem(
-                text = { Text(stringResource(R.string.grid_layout)) },
+                text = { Text(stringResource(R.string.organize_view)) },
                 leadingIcon = { Icon(Icons.Default.GridView, contentDescription = null) },
                 onClick = {
                     expanded = false
-                    onGrid()
+                    onOrganize()
                 },
             )
             DropdownMenuItem(
@@ -548,18 +591,23 @@ private fun OfflineDialog(
     val bytes = offline?.bytes ?: 0L
     val error = offline?.error
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Text(
                 text = if (folderName != null) {
                     stringResource(R.string.offline_title_folder, folderName)
                 } else {
                     stringResource(R.string.offline_title)
                 },
+                style = MaterialTheme.typography.titleLarge,
             )
-        },
-        text = {
+            Spacer(Modifier.height(4.dp))
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (state) {
                     OfflineState.QUEUED, OfflineState.RUNNING -> {
@@ -626,13 +674,14 @@ private fun OfflineDialog(
                     )
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.align(Alignment.End),
+            ) {
                 Text(stringResource(R.string.action_close))
             }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -799,73 +848,97 @@ private fun SelectionAction(
 }
 
 @Composable
-private fun GridDialog(
+private fun OrganizeSheet(
+    sortOrder: SortOrder,
+    groupBy: GroupBy,
     columns: GridColumns,
     shape: ThumbnailShape,
+    onSort: (SortOrder) -> Unit,
+    onGroup: (GroupBy) -> Unit,
     onColumns: (GridColumns) -> Unit,
     onShape: (ThumbnailShape) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.grid_layout)) },
-        text = {
-            Column {
-                Text(
-                    text = stringResource(R.string.grid_columns),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                GridColumns.entries.forEach { option ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onColumns(option) }
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = option == columns,
-                            onClick = { onColumns(option) },
-                        )
-                        Text(stringResource(option.labelRes()))
-                    }
-                }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.organize_sheet_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Spacer(Modifier.height(8.dp))
+            OrganizeSection(
+                title = R.string.action_sort,
+                options = SortOrder.entries,
+                selected = sortOrder,
+                label = { it.labelRes() },
+                onSelect = onSort,
+            )
+            OrganizeSection(
+                title = R.string.group_by,
+                options = GroupBy.entries,
+                selected = groupBy,
+                label = { it.labelRes() },
+                onSelect = onGroup,
+            )
+            OrganizeSection(
+                title = R.string.grid_columns,
+                options = GridColumns.entries,
+                selected = columns,
+                label = { it.labelRes() },
+                onSelect = onColumns,
+            )
+            OrganizeSection(
+                title = R.string.thumb_shape,
+                options = ThumbnailShape.entries,
+                selected = shape,
+                label = { it.labelRes() },
+                onSelect = onShape,
+            )
+            Text(
+                text = stringResource(R.string.thumb_shape_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+    }
+}
 
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = stringResource(R.string.thumb_shape),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                ThumbnailShape.entries.forEach { option ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onShape(option) }
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = option == shape,
-                            onClick = { onShape(option) },
-                        )
-                        Text(stringResource(option.labelRes()))
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.thumb_shape_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_close))
-            }
-        },
+@Composable
+private fun <T> OrganizeSection(
+    title: Int,
+    options: List<T>,
+    selected: T,
+    label: (T) -> Int,
+    onSelect: (T) -> Unit,
+) {
+    Text(
+        text = stringResource(title),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
     )
+    options.forEach { option ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { onSelect(option) }
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RadioButton(
+                selected = option == selected,
+                onClick = { onSelect(option) },
+            )
+            Text(stringResource(label(option)))
+        }
+    }
 }
 
 private fun GridColumns.labelRes(): Int = when (this) {
@@ -935,6 +1008,7 @@ private fun ContentGrid(
     onCancelIndex: () -> Unit,
     onOfflineCancel: () -> Unit,
     onFolderSelect: (SmbEntry) -> Unit,
+    onFilterChange: (PhotoFilter) -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
 ) {
     val gridState = rememberLazyStaggeredGridState()
@@ -1056,6 +1130,10 @@ private fun ContentGrid(
             Breadcrumbs(state = state, onJump = jumpTo)
         }
 
+        item(key = "filter-chips", span = StaggeredGridItemSpan.FullLine) {
+            FilterChipsRow(current = state.filter, onSelect = onFilterChange)
+        }
+
         items(
             items = activeFolders,
             key = { "folder:${it.path.value}" },
@@ -1065,6 +1143,7 @@ private fun ContentGrid(
                 folder = folder,
                 offline = state.offlineFolders[folder.path.value],
                 indexed = folder.path.value in state.indexedFolders,
+                cover = state.covers[folder.path.value],
                 archived = false,
                 selected = folder.path.value in state.folderSelection,
                 selectingFolders = state.selectingFolders,
@@ -1090,6 +1169,7 @@ private fun ContentGrid(
                 folder = folder,
                 offline = state.offlineFolders[folder.path.value],
                 indexed = folder.path.value in state.indexedFolders,
+                cover = state.covers[folder.path.value],
                 archived = true,
                 selected = folder.path.value in state.folderSelection,
                 selectingFolders = state.selectingFolders,
@@ -1308,6 +1388,7 @@ private fun FolderRow(
     folder: SmbEntry,
     offline: OfflineFolderEntity?,
     indexed: Boolean,
+    cover: FolderCoverEntity?,
     archived: Boolean,
     selected: Boolean,
     selectingFolders: Boolean,
@@ -1371,10 +1452,10 @@ private fun FolderRow(
                     }
                     Spacer(Modifier.width(10.dp))
                 }
-                Icon(
-                    imageVector = Icons.Default.Folder,
-                    contentDescription = null,
-                    tint = if (archived) {
+                FolderCover(
+                    cover = cover,
+                    modifier = Modifier.size(40.dp),
+                    iconicTint = if (archived) {
                         MaterialTheme.colorScheme.outline
                     } else {
                         MaterialTheme.colorScheme.primary
@@ -1408,10 +1489,34 @@ private fun FolderRow(
 
 @Composable
 private fun ArchiveDivider() {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-        color = MaterialTheme.colorScheme.outlineVariant,
-    )
+    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        Text(
+            text = stringResource(R.string.archive_divider),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(6.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@Composable
+private fun FilterChipsRow(current: PhotoFilter, onSelect: (PhotoFilter) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PhotoFilter.entries.forEach { filter ->
+            FilterChip(
+                selected = filter == current,
+                onClick = { onSelect(filter) },
+                label = { Text(stringResource(filter.labelRes())) },
+            )
+        }
+    }
 }
 
 /** One-line offline status shown under a folder name. */
@@ -1798,7 +1903,7 @@ private fun formatTakenDate(takenAt: String?): String? =
 @Preview(showBackground = true)
 @Composable
 private fun BrowserScreenPreview() {
-    PhotozTheme {
+    SiftTheme {
         BrowserScreen(
             state = BrowserState(
                 shareLabel = "pictures",
@@ -1828,7 +1933,8 @@ private fun BrowserScreenPreview() {
             onRateAll = { _, _ -> },
             onExport = { _, _ -> },
             onShare = { null },
-            onShared = {},
+            onSetCover = {},
+            onClearCover = {},
             onGroupChange = {},
             onIndexFolder = {},
             onCancelIndex = {},
@@ -1849,6 +1955,7 @@ private fun BrowserScreenPreview() {
             onToggleSelectAllFolders = {},
             onClearFolderSelection = {},
             onArchiveFolders = { _, _ -> },
+            onUndoLast = {},
             onToggleHideArchived = {},
         )
     }

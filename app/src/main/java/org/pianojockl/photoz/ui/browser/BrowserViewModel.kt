@@ -26,6 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.pianojockl.photoz.AppContainer
 import org.pianojockl.photoz.data.db.OfflineFolderEntity
+import org.pianojockl.photoz.data.db.FolderCoverEntity
 import org.pianojockl.photoz.data.db.PhotoExifEntity
 import org.pianojockl.photoz.data.db.PhotoState
 import org.pianojockl.photoz.data.db.Rating
@@ -82,6 +83,7 @@ data class BrowserState(
     val offline: OfflineFolderEntity? = null,
     val offlineFolders: Map<String, OfflineFolderEntity> = emptyMap(),
     val indexedFolders: Set<String> = emptySet(),
+    val covers: Map<String, FolderCoverEntity> = emptyMap(),
     val archivedPaths: Set<String> = emptySet(),
     val hideArchived: Boolean = false,
     val pinnedPaths: Set<String> = emptySet(),
@@ -157,6 +159,13 @@ class BrowserViewModel(
     private val _events = MutableSharedFlow<BrowserEvent>(extraBufferCapacity = 1)
     val events: SharedFlow<BrowserEvent> = _events
 
+    private sealed interface UndoAction {
+        data class Ratings(val entries: List<SmbEntry>, val previous: Map<String, Rating>) : UndoAction
+        data class Folders(val previous: Map<String, Boolean>) : UndoAction
+    }
+
+    private var lastUndo: UndoAction? = null
+
     private val folderStates = stack.flatMapLatest { paths ->
         container.photos.observeFolder(shareId, paths.last().value)
     }
@@ -182,6 +191,12 @@ class BrowserViewModel(
     private val indexedFolders = container.exifIndex.observeFolderCounts(shareId).map { counts ->
         counts.filterValues { it > 0 }.keys
     }
+
+    /** User-chosen folder covers keyed by folder path. */
+    private val covers = container.covers.observeShare(shareId)
+
+    @Volatile
+    private var lastRecordedPath: String? = null
 
     // Network listings and local state are kept separate so rating, viewing,
     // filtering or indexing never triggers an SMB directory listing.
@@ -240,7 +255,8 @@ class BrowserViewModel(
         folderStates,
         exifStates,
         viewPrefs,
-    ) { browser, reviews, exif, prefs ->
+        covers,
+    ) { browser, reviews, exif, prefs, coversMap ->
         browser.copy(
             reviews = reviews,
             exif = exif,
@@ -250,6 +266,7 @@ class BrowserViewModel(
             thumbnailShape = prefs.thumbnailShape,
             archivedPaths = prefs.archived,
             hideArchived = prefs.hideArchived,
+            covers = coversMap,
             folders = orderFolders(browser.folders, prefs.archived, prefs.hideArchived),
         )
     }
@@ -312,12 +329,6 @@ class BrowserViewModel(
     suspend fun prepareShare(entry: SmbEntry): File? {
         val current = profile ?: return null
         return container.shares.prepare(current.connection, shareId, entry)
-    }
-
-    fun markShared(entry: SmbEntry) {
-        viewModelScope.launch {
-            container.photos.markShared(shareId, entry)
-        }
     }
 
     fun setRating(entry: SmbEntry, rating: Rating) {
@@ -402,15 +413,61 @@ class BrowserViewModel(
     /** Archives or unarchives several folders in one preferences write. */
     fun archiveFolders(entries: List<SmbEntry>, archived: Boolean) {
         if (entries.isEmpty()) return
+        val previous = entries.associate { entry ->
+            entry.path.value to (entry.path.value in state.value.archivedPaths)
+        }
+        lastUndo = UndoAction.Folders(previous)
         clearFolderSelection()
         viewModelScope.launch {
             settings.setFoldersArchived(shareId, entries.map { it.path.value }, archived)
         }
     }
 
-    /** Applies one rating to every selected photo. */
+    /** Reverts the most recent bulk rating or archive action. */
+    fun undoLast() {
+        val action = lastUndo ?: return
+        lastUndo = null
+        viewModelScope.launch(Dispatchers.IO) {
+            when (action) {
+                is UndoAction.Ratings -> action.entries.forEach { entry ->
+                    val previous = action.previous[entry.path.value] ?: Rating.NONE
+                    container.photos.setRating(shareId, entry, previous)
+                }
+
+                is UndoAction.Folders -> {
+                    val toArchive = action.previous.filterValues { it }.keys
+                    val toUnarchive = action.previous.filterValues { !it }.keys
+                    if (toArchive.isNotEmpty()) {
+                        settings.setFoldersArchived(shareId, toArchive, true)
+                    }
+                    if (toUnarchive.isNotEmpty()) {
+                        settings.setFoldersArchived(shareId, toUnarchive, false)
+                    }
+                }
+            }
+        }
+    }
+
+    fun setCover(entry: SmbEntry) {
+        viewModelScope.launch {
+            container.covers.set(shareId, entry)
+        }
+    }
+
+    fun clearCover(entry: SmbEntry) {
+        val folder = entry.path.parent()?.value ?: "/"
+        viewModelScope.launch {
+            container.covers.clear(shareId, folder)
+        }
+    }
+
+    /** Applies one rating to every selected photo, remembering how to undo it. */
     fun rateAll(entries: List<SmbEntry>, rating: Rating) {
         if (entries.isEmpty()) return
+        val previous = entries.associate { entry ->
+            entry.path.value to (state.value.reviews[entry.path.value]?.rating ?: Rating.NONE)
+        }
+        lastUndo = UndoAction.Ratings(entries, previous)
         viewModelScope.launch(Dispatchers.IO) {
             entries.forEach { entry ->
                 container.photos.setRating(shareId, entry, rating)
@@ -651,6 +708,17 @@ class BrowserViewModel(
                     done = minOf(indexed, photos.size),
                     total = photos.size,
                 )
+            }
+
+            if (lastRecordedPath != path.value) {
+                lastRecordedPath = path.value
+                runCatching {
+                    container.settings.recordRecent(
+                        shareId = shareId,
+                        path = path.value,
+                        label = path.name.ifEmpty { currentProfile.displayLabel },
+                    )
+                }
             }
 
             BrowserState(

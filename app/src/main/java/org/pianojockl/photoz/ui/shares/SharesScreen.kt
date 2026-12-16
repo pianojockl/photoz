@@ -9,21 +9,24 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -51,33 +54,43 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.pianojockl.photoz.R
+import org.pianojockl.photoz.data.db.FolderCoverEntity
 import org.pianojockl.photoz.data.db.OfflineFolderEntity
 import org.pianojockl.photoz.data.db.WorkspaceEntity
 import org.pianojockl.photoz.data.offline.OfflineMode
 import org.pianojockl.photoz.data.offline.OfflineState
+import org.pianojockl.photoz.data.settings.RecentFolder
 import org.pianojockl.photoz.data.settings.ShareProfile
 import org.pianojockl.photoz.data.smb.SmbConnection
+import org.pianojockl.photoz.ui.components.FolderCover
 import org.pianojockl.photoz.ui.formatSize
-import org.pianojockl.photoz.ui.theme.PhotozTheme
+import org.pianojockl.photoz.ui.theme.SiftTheme
 
 @Composable
 fun SharesScreen(
     profiles: List<ShareProfile>,
     workspaces: List<WorkspaceEntity>,
+    recent: List<RecentFolder>,
     offline: Map<String, OfflineFolderEntity>,
+    covers: Map<String, FolderCoverEntity>,
     onOpen: (ShareProfile) -> Unit,
     onOpenWorkspace: (WorkspaceEntity) -> Unit,
+    onOpenRecent: (RecentFolder) -> Unit,
     onAdd: () -> Unit,
     onEdit: (ShareProfile) -> Unit,
     onDelete: (ShareProfile) -> Unit,
     onUnpin: (WorkspaceEntity) -> Unit,
     onOpenStorage: () -> Unit,
+    onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var pendingDelete by remember { mutableStateOf<ShareProfile?>(null) }
     val profilesById = remember(profiles) { profiles.associateBy { it.id } }
     val visibleWorkspaces = remember(workspaces, profilesById) {
         workspaces.filter { profilesById.containsKey(it.shareId) }
+    }
+    val visibleRecent = remember(recent, profilesById) {
+        recent.filter { profilesById.containsKey(it.shareId) }
     }
     val offlineCounts = remember(offline) {
         offline.values.groupingBy { it.shareId }.eachCount()
@@ -87,12 +100,18 @@ fun SharesScreen(
         modifier = modifier,
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.shares_title)) },
+                title = { Text(stringResource(R.string.app_name)) },
                 actions = {
                     IconButton(onClick = onOpenStorage) {
                         Icon(
-                            imageVector = Icons.Default.Download,
+                            imageVector = Icons.Default.Storage,
                             contentDescription = stringResource(R.string.storage_open),
+                        )
+                    }
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(
+                            imageVector = Icons.Default.Settings,
+                            contentDescription = stringResource(R.string.settings_open),
                         )
                     }
                 },
@@ -120,15 +139,40 @@ fun SharesScreen(
                     .padding(innerPadding),
                 contentPadding = PaddingValues(bottom = 96.dp),
             ) {
+                if (visibleRecent.isNotEmpty()) {
+                    item(key = "recent-header") {
+                        SectionHeader(stringResource(R.string.home_recent))
+                    }
+                    item(key = "recent-row") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(
+                                items = visibleRecent,
+                                key = { "${it.shareId}|${it.path}" },
+                            ) { folder ->
+                                RecentCard(
+                                    recent = folder,
+                                    shareLabel = profilesById[folder.shareId]?.displayLabel.orEmpty(),
+                                    cover = covers["${folder.shareId}|${folder.path}"],
+                                    onClick = { onOpenRecent(folder) },
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (visibleWorkspaces.isNotEmpty()) {
                     item(key = "pinned-header") {
-                        SectionHeader(stringResource(R.string.pinned_folders))
+                        SectionHeader(stringResource(R.string.home_pinned))
                     }
                     items(visibleWorkspaces, key = { "w:${it.shareId}:${it.path}" }) { workspace ->
                         WorkspaceRow(
                             workspace = workspace,
                             shareLabel = profilesById[workspace.shareId]?.displayLabel.orEmpty(),
                             offline = offline["${workspace.shareId}|${workspace.path}"],
+                            cover = covers["${workspace.shareId}|${workspace.path}"],
                             onOpen = { onOpenWorkspace(workspace) },
                             onUnpin = { onUnpin(workspace) },
                         )
@@ -136,12 +180,13 @@ fun SharesScreen(
                 }
 
                 item(key = "shares-header") {
-                    SectionHeader(stringResource(R.string.shares_title))
+                    SectionHeader(stringResource(R.string.shares_section))
                 }
                 items(profiles, key = { it.id }) { profile ->
                     ShareRow(
                         profile = profile,
                         offlineCount = offlineCounts[profile.id] ?: 0,
+                        cover = covers["${profile.id}|/"],
                         onOpen = { onOpen(profile) },
                         onEdit = { onEdit(profile) },
                         onDelete = { pendingDelete = profile },
@@ -181,8 +226,45 @@ private fun SectionHeader(text: String) {
         text = text,
         style = MaterialTheme.typography.titleSmall,
         color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
     )
+}
+
+@Composable
+private fun RecentCard(
+    recent: RecentFolder,
+    shareLabel: String,
+    cover: FolderCoverEntity?,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(148.dp)
+            .clickable(onClick = onClick),
+    ) {
+        FolderCover(
+            cover = cover,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(98.dp),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = recent.label.ifBlank { recent.path },
+            style = MaterialTheme.typography.titleSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (shareLabel.isNotBlank()) {
+            Text(
+                text = shareLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }
 
 @Composable
@@ -190,24 +272,22 @@ private fun WorkspaceRow(
     workspace: WorkspaceEntity,
     shareLabel: String,
     offline: OfflineFolderEntity?,
+    cover: FolderCoverEntity?,
     onOpen: () -> Unit,
     onUnpin: () -> Unit,
 ) {
     val offlineText = workspaceOfflineSummary(offline)
+    val lastSegment = workspace.path.trimEnd('/').substringAfterLast('/')
+    val location = when {
+        shareLabel.isBlank() -> workspace.path
+        workspace.label == lastSegment -> shareLabel
+        else -> "$shareLabel · ${workspace.path}"
+    }
     ListItem(
         leadingContent = {
-            Icon(
-                imageVector = Icons.Default.PushPin,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
+            FolderCover(cover = cover, modifier = Modifier.size(48.dp))
         },
         supportingContent = {
-            val location = if (shareLabel.isBlank()) {
-                workspace.path
-            } else {
-                "$shareLabel · ${workspace.path}"
-            }
             Text(
                 text = listOfNotNull(location, offlineText).joinToString(" · "),
                 maxLines = 2,
@@ -238,15 +318,15 @@ private fun workspaceOfflineSummary(offline: OfflineFolderEntity?): String? {
     if (offline == null) return null
     return when (offline.state) {
         OfflineState.QUEUED, OfflineState.RUNNING ->
-            stringResource(R.string.folder_offline_downloading, offline.done, offline.total)
+            stringResource(R.string.home_chip_offline_downloading, offline.done, offline.total)
 
         OfflineState.DONE -> if (offline.mode == OfflineMode.ORIGINALS && offline.bytes > 0) {
-            stringResource(R.string.folder_offline_originals, formatSize(offline.bytes))
+            stringResource(R.string.home_chip_offline_originals, formatSize(offline.bytes))
         } else {
-            stringResource(R.string.folder_offline_previews, offline.done)
+            stringResource(R.string.home_chip_offline_previews, offline.done)
         }
 
-        OfflineState.FAILED -> stringResource(R.string.folder_offline_failed)
+        OfflineState.FAILED -> stringResource(R.string.home_chip_offline_failed)
         OfflineState.CANCELLED -> null
     }
 }
@@ -255,6 +335,7 @@ private fun workspaceOfflineSummary(offline: OfflineFolderEntity?): String? {
 private fun ShareRow(
     profile: ShareProfile,
     offlineCount: Int,
+    cover: FolderCoverEntity?,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -263,11 +344,7 @@ private fun ShareRow(
 
     ListItem(
         leadingContent = {
-            Icon(
-                imageVector = Icons.Default.Folder,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-            )
+            FolderCover(cover = cover, modifier = Modifier.size(48.dp))
         },
         supportingContent = {
             Text(
@@ -357,7 +434,7 @@ private fun NoSharesState(onAdd: () -> Unit, modifier: Modifier = Modifier) {
 @Preview(showBackground = true)
 @Composable
 private fun SharesScreenPreview() {
-    PhotozTheme {
+    SiftTheme {
         SharesScreen(
             profiles = listOf(
                 ShareProfile("1", "Pictures", SmbConnection("nas", "pictures")),
@@ -366,14 +443,20 @@ private fun SharesScreenPreview() {
             workspaces = listOf(
                 WorkspaceEntity("1", "/261208", "261208", 0),
             ),
+            recent = listOf(
+                RecentFolder("1", "/261208", "261208", 0L),
+            ),
             offline = emptyMap(),
+            covers = emptyMap(),
             onOpen = {},
             onOpenWorkspace = {},
+            onOpenRecent = {},
             onAdd = {},
             onEdit = {},
             onDelete = {},
             onUnpin = {},
             onOpenStorage = {},
+            onOpenSettings = {},
         )
     }
 }

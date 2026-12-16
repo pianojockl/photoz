@@ -24,6 +24,7 @@ import org.pianojockl.photoz.data.offline.OfflineFiles
 import org.pianojockl.photoz.data.offline.OfflineFolderWorker
 import org.pianojockl.photoz.data.offline.OfflineMode
 import org.pianojockl.photoz.data.offline.offlineWorkName
+import org.pianojockl.photoz.data.repo.CoverStore
 import org.pianojockl.photoz.data.repo.ExifIndexStore
 import org.pianojockl.photoz.data.repo.PhotoStore
 import org.pianojockl.photoz.data.repo.WorkspaceStore
@@ -49,6 +50,7 @@ class AppContainer(context: Context) {
             PhotozDatabase.MIGRATION_1_2,
             PhotozDatabase.MIGRATION_2_3,
             PhotozDatabase.MIGRATION_3_4,
+            PhotozDatabase.MIGRATION_4_5,
         )
         .build()
 
@@ -56,6 +58,7 @@ class AppContainer(context: Context) {
     val exifIndex = ExifIndexStore(database.photoExifDao())
     val workspaces = WorkspaceStore(database.workspaceDao(), database.offlineFolderDao())
     val cache = CacheManager(appContext, database.photoExifDao())
+    val covers = CoverStore(database.folderCoverDao())
     val exporter = PhotoExporter(appContext, smbClients, offlineFiles)
 
     init {
