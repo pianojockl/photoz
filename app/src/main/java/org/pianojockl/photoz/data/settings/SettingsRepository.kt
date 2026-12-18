@@ -18,6 +18,20 @@ import org.pianojockl.photoz.data.smb.SmbConnection
 
 private val Context.settingsDataStore by preferencesDataStore(name = "photoz.settings")
 
+/** Portable user preferences included in config backups. */
+data class BackupPrefs(
+    val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    val accent: AppAccent = AppAccent.MAUVE,
+    val sortOrder: SortOrder = SortOrder.NAME_ASC,
+    val groupBy: GroupBy = GroupBy.NONE,
+    val photoFilter: PhotoFilter = PhotoFilter.ALL,
+    val gridColumns: GridColumns = GridColumns.AUTO,
+    val thumbnailShape: ThumbnailShape = ThumbnailShape.SQUARE,
+    val hideArchivedFolders: Boolean = false,
+    val archivedFolders: Set<String> = emptySet(),
+    val recentFolders: List<RecentFolder> = emptyList(),
+)
+
 /** A folder opened recently, shown on the home screen. */
 data class RecentFolder(
     val shareId: String,
@@ -170,21 +184,58 @@ class SettingsRepository(context: Context) {
                     openedAt = System.currentTimeMillis(),
                 ),
             ) + current.filterNot { it.shareId == shareId && it.path == path }).take(MAX_RECENT)
-            val array = JSONArray()
-            updated.forEach { entry ->
-                array.put(
-                    JSONObject().apply {
-                        put("shareId", entry.shareId)
-                        put("path", entry.path)
-                        put("label", entry.label)
-                        put("openedAt", entry.openedAt)
-                    },
-                )
-            }
+            val encoded = encodeRecent(updated)
             store.edit { prefs ->
-                prefs[KEY_RECENT_FOLDERS] = array.toString()
+                prefs[KEY_RECENT_FOLDERS] = encoded
             }
         }
+    }
+
+    suspend fun exportPrefs(): BackupPrefs {
+        val prefs = store.data.first()
+        return BackupPrefs(
+            themeMode = AppThemeMode.fromStorage(prefs[KEY_THEME_MODE]),
+            accent = AppAccent.fromStorage(prefs[KEY_ACCENT]),
+            sortOrder = SortOrder.fromStorage(prefs[KEY_SORT_ORDER]),
+            groupBy = GroupBy.fromStorage(prefs[KEY_GROUP_BY]),
+            photoFilter = PhotoFilter.fromStorage(prefs[KEY_PHOTO_FILTER]),
+            gridColumns = GridColumns.fromStorage(prefs[KEY_GRID_COLUMNS]),
+            thumbnailShape = ThumbnailShape.fromStorage(prefs[KEY_THUMBNAIL_SHAPE]),
+            hideArchivedFolders = prefs[KEY_HIDE_ARCHIVED] ?: false,
+            archivedFolders = prefs[KEY_ARCHIVED_FOLDERS] ?: emptySet(),
+            recentFolders = decodeRecent(prefs[KEY_RECENT_FOLDERS]),
+        )
+    }
+
+    suspend fun importPrefs(prefs: BackupPrefs) {
+        val encodedRecent = encodeRecent(prefs.recentFolders)
+        store.edit { data ->
+            data[KEY_THEME_MODE] = prefs.themeMode.name
+            data[KEY_ACCENT] = prefs.accent.name
+            data[KEY_SORT_ORDER] = prefs.sortOrder.name
+            data[KEY_GROUP_BY] = prefs.groupBy.name
+            data[KEY_PHOTO_FILTER] = prefs.photoFilter.name
+            data[KEY_GRID_COLUMNS] = prefs.gridColumns.name
+            data[KEY_THUMBNAIL_SHAPE] = prefs.thumbnailShape.name
+            data[KEY_HIDE_ARCHIVED] = prefs.hideArchivedFolders
+            data[KEY_ARCHIVED_FOLDERS] = prefs.archivedFolders
+            data[KEY_RECENT_FOLDERS] = encodedRecent
+        }
+    }
+
+    private fun encodeRecent(entries: List<RecentFolder>): String {
+        val array = JSONArray()
+        entries.forEach { entry ->
+            array.put(
+                JSONObject().apply {
+                    put("shareId", entry.shareId)
+                    put("path", entry.path)
+                    put("label", entry.label)
+                    put("openedAt", entry.openedAt)
+                },
+            )
+        }
+        return array.toString()
     }
 
     suspend fun clear() {

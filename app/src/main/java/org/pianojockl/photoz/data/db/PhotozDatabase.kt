@@ -12,8 +12,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WorkspaceEntity::class,
         OfflineFolderEntity::class,
         FolderCoverEntity::class,
+        OfflineEntryEntity::class,
     ],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class PhotozDatabase : RoomDatabase() {
@@ -22,6 +23,7 @@ abstract class PhotozDatabase : RoomDatabase() {
     abstract fun workspaceDao(): WorkspaceDao
     abstract fun offlineFolderDao(): OfflineFolderDao
     abstract fun folderCoverDao(): FolderCoverDao
+    abstract fun offlineEntryDao(): OfflineEntryDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -99,6 +101,21 @@ abstract class PhotozDatabase : RoomDatabase() {
                         "`modifiedAt` INTEGER NOT NULL, " +
                         "`updatedAt` INTEGER NOT NULL, " +
                         "PRIMARY KEY(`shareId`, `folder`))",
+                )
+            }
+        }
+
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `offline_entries` (" +
+                        "`shareId` TEXT NOT NULL, " +
+                        "`folder` TEXT NOT NULL, " +
+                        "`path` TEXT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`sizeBytes` INTEGER NOT NULL, " +
+                        "`modifiedAt` INTEGER NOT NULL, " +
+                        "PRIMARY KEY(`shareId`, `path`))",
                 )
             }
         }

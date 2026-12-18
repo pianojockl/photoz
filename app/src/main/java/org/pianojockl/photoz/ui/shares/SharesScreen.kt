@@ -76,6 +76,7 @@ fun SharesScreen(
     onOpen: (ShareProfile) -> Unit,
     onOpenWorkspace: (WorkspaceEntity) -> Unit,
     onOpenRecent: (RecentFolder) -> Unit,
+    onOpenOffline: (OfflineFolderEntity) -> Unit,
     onAdd: () -> Unit,
     onEdit: (ShareProfile) -> Unit,
     onDelete: (ShareProfile) -> Unit,
@@ -94,6 +95,15 @@ fun SharesScreen(
     }
     val offlineCounts = remember(offline) {
         offline.values.groupingBy { it.shareId }.eachCount()
+    }
+    val offlineShelf = remember(offline, profilesById) {
+        offline.values
+            .filter { it.state == OfflineState.DONE && profilesById.containsKey(it.shareId) }
+            .sortedWith(
+                compareBy<OfflineFolderEntity> {
+                    profilesById[it.shareId]?.displayLabel.orEmpty().lowercase()
+                }.thenBy { it.path.lowercase() },
+            )
     }
 
     Scaffold(
@@ -163,6 +173,20 @@ fun SharesScreen(
                     }
                 }
 
+                if (offlineShelf.isNotEmpty()) {
+                    item(key = "offline-shelf-header") {
+                        SectionHeader(stringResource(R.string.home_offline_shelf))
+                    }
+                    items(offlineShelf, key = { "o:${it.shareId}:${it.path}" }) { folder ->
+                        OfflineShelfRow(
+                            folder = folder,
+                            shareLabel = profilesById[folder.shareId]?.displayLabel.orEmpty(),
+                            cover = covers["${folder.shareId}|${folder.path}"],
+                            onClick = { onOpenOffline(folder) },
+                        )
+                    }
+                }
+
                 if (visibleWorkspaces.isNotEmpty()) {
                     item(key = "pinned-header") {
                         SectionHeader(stringResource(R.string.home_pinned))
@@ -228,6 +252,47 @@ private fun SectionHeader(text: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 6.dp),
     )
+}
+
+@Composable
+private fun OfflineShelfRow(
+    folder: OfflineFolderEntity,
+    shareLabel: String,
+    cover: FolderCoverEntity?,
+    onClick: () -> Unit,
+) {
+    val title = folder.path.trimEnd('/').substringAfterLast('/').ifEmpty { shareLabel.ifBlank { "/" } }
+    val detail = listOfNotNull(
+        shareLabel.takeIf { it.isNotBlank() },
+        workspaceOfflineSummary(folder),
+    ).joinToString(" · ")
+    ListItem(
+        leadingContent = {
+            FolderCover(cover = cover, modifier = Modifier.size(48.dp))
+        },
+        supportingContent = {
+            Text(
+                text = detail,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        trailingContent = {
+            Icon(
+                imageVector = Icons.Default.Download,
+                contentDescription = stringResource(R.string.folder_offline_available),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        modifier = Modifier.clickable(onClick = onClick),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }
 
 @Composable
@@ -451,6 +516,7 @@ private fun SharesScreenPreview() {
             onOpen = {},
             onOpenWorkspace = {},
             onOpenRecent = {},
+            onOpenOffline = {},
             onAdd = {},
             onEdit = {},
             onDelete = {},

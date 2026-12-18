@@ -11,6 +11,9 @@ interface PhotoDao {
     @Query("SELECT * FROM photos WHERE shareId = :shareId AND path = :path")
     suspend fun find(shareId: String, path: String): PhotoEntity?
 
+    @Query("SELECT * FROM photos")
+    suspend fun findAll(): List<PhotoEntity>
+
     @Query("SELECT * FROM photos WHERE shareId = :shareId AND folder = :folder ORDER BY name")
     fun observeFolder(shareId: String, folder: String): Flow<List<PhotoEntity>>
 

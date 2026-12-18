@@ -37,6 +37,12 @@ class CoverStore(private val dao: FolderCoverDao) {
     suspend fun clearShare(shareId: String) {
         dao.deleteShare(shareId)
     }
+
+    suspend fun all(): List<FolderCoverEntity> = dao.findAll()
+
+    suspend fun restore(entries: List<FolderCoverEntity>) {
+        if (entries.isNotEmpty()) dao.upsertAll(entries)
+    }
 }
 
 fun FolderCoverEntity.asEntry(): SmbEntry = SmbEntry(

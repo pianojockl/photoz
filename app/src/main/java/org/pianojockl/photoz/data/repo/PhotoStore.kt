@@ -8,6 +8,16 @@ import org.pianojockl.photoz.data.db.PhotoState
 import org.pianojockl.photoz.data.db.Rating
 import org.pianojockl.photoz.data.smb.SmbEntry
 
+data class RatingRecord(
+    val shareId: String,
+    val path: String,
+    val folder: String,
+    val name: String,
+    val sizeBytes: Long,
+    val modifiedAt: Long,
+    val rating: Rating,
+)
+
 /**
  * Persists review state. Rows are created lazily the first time a photo is
  * rated or shared, so browsing a large folder does not write anything.
@@ -23,6 +33,42 @@ class PhotoStore(private val dao: PhotoDao) {
         update(shareId, entry) { photo ->
             photo.copy(rating = rating, indexedAt = System.currentTimeMillis())
         }
+
+    suspend fun allRatings(): List<RatingRecord> =
+        dao.findAll()
+            .filter { it.rating != Rating.NONE }
+            .map {
+                RatingRecord(
+                    shareId = it.shareId,
+                    path = it.path,
+                    folder = it.folder,
+                    name = it.name,
+                    sizeBytes = it.sizeBytes,
+                    modifiedAt = it.modifiedAt,
+                    rating = it.rating,
+                )
+            }
+
+    suspend fun restoreRatings(records: List<RatingRecord>) {
+        records.forEach { record ->
+            val existing = dao.find(record.shareId, record.path)
+            val base = existing ?: PhotoEntity(
+                shareId = record.shareId,
+                path = record.path,
+                folder = record.folder,
+                name = record.name,
+                sizeBytes = record.sizeBytes,
+                modifiedAt = record.modifiedAt,
+                indexedAt = System.currentTimeMillis(),
+            )
+            dao.upsert(
+                base.copy(
+                    rating = record.rating,
+                    indexedAt = System.currentTimeMillis(),
+                ),
+            )
+        }
+    }
 
     private suspend fun update(
         shareId: String,

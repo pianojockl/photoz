@@ -77,6 +77,7 @@ class OfflineFolderWorker(
                 }
             }
 
+            store.replaceOfflineEntries(shareId, path, photos)
             store.markOffline(
                 shareId = shareId,
                 path = path,

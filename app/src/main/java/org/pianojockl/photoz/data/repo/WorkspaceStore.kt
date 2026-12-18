@@ -1,17 +1,22 @@
 package org.pianojockl.photoz.data.repo
 
 import kotlinx.coroutines.flow.Flow
+import org.pianojockl.photoz.data.db.OfflineEntryDao
+import org.pianojockl.photoz.data.db.OfflineEntryEntity
 import org.pianojockl.photoz.data.db.OfflineFolderDao
 import org.pianojockl.photoz.data.db.OfflineFolderEntity
 import org.pianojockl.photoz.data.db.WorkspaceDao
 import org.pianojockl.photoz.data.db.WorkspaceEntity
 import org.pianojockl.photoz.data.offline.OfflineMode
 import org.pianojockl.photoz.data.offline.OfflineState
+import org.pianojockl.photoz.data.smb.SmbEntry
+import org.pianojockl.photoz.data.smb.SmbPath
 
 /** Pinned workspace folders and offline download state. */
 class WorkspaceStore(
     private val workspaces: WorkspaceDao,
     private val offlineFolders: OfflineFolderDao,
+    private val offlineEntries: OfflineEntryDao,
 ) {
 
     fun observePinned(): Flow<List<WorkspaceEntity>> = workspaces.observeAll()
@@ -81,7 +86,39 @@ class WorkspaceStore(
 
     suspend fun deleteOffline(shareId: String, path: String) {
         offlineFolders.delete(shareId, path)
+        offlineEntries.clearFolder(shareId, path)
     }
+
+    /** Replaces the offline photo manifest for one folder. */
+    suspend fun replaceOfflineEntries(shareId: String, folder: String, entries: List<SmbEntry>) {
+        offlineEntries.clearFolder(shareId, folder)
+        if (entries.isNotEmpty()) {
+            offlineEntries.upsert(
+                entries.map {
+                    OfflineEntryEntity(
+                        shareId = shareId,
+                        folder = folder,
+                        path = it.path.value,
+                        name = it.name,
+                        sizeBytes = it.sizeBytes,
+                        modifiedAt = it.modifiedAt,
+                    )
+                },
+            )
+        }
+    }
+
+    /** Photos stored in the offline manifest for a folder. */
+    suspend fun offlineEntries(shareId: String, folder: String): List<SmbEntry> =
+        offlineEntries.findFolder(shareId, folder).map {
+            SmbEntry(
+                path = SmbPath.parse(it.path),
+                name = it.name,
+                isDirectory = false,
+                sizeBytes = it.sizeBytes,
+                modifiedAt = it.modifiedAt,
+            )
+        }
 
     /**
      * Invalidates previews-only offline folders after the thumbnail cache has

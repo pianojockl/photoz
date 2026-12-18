@@ -2,6 +2,10 @@
 
 package org.pianojockl.photoz.ui.settings
 
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -23,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -32,11 +38,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -46,6 +59,9 @@ import org.pianojockl.photoz.data.settings.AppAccent
 import org.pianojockl.photoz.data.settings.AppThemeMode
 import org.pianojockl.photoz.ui.theme.Catppuccin
 import org.pianojockl.photoz.ui.theme.SiftTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun SettingsScreen(
@@ -56,8 +72,50 @@ fun SettingsScreen(
     onAccent: (AppAccent) -> Unit,
     onOpenStorage: () -> Unit,
     onOpenArchive: () -> Unit,
+    onExportBackup: (Uri) -> Unit,
+    onImportBackup: (Uri) -> Unit,
+    backupMessage: Int?,
+    onBackupMessageShown: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    var pendingImport by remember { mutableStateOf<Uri?>(null) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri -> if (uri != null) onExportBackup(uri) }
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) pendingImport = uri }
+    LaunchedEffect(backupMessage) {
+        backupMessage?.let { message ->
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            onBackupMessageShown()
+        }
+    }
+
+    pendingImport?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            title = { Text(stringResource(R.string.settings_backup_restore_title)) },
+            text = { Text(stringResource(R.string.settings_backup_restore_text)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingImport = null
+                        onImportBackup(uri)
+                    },
+                ) {
+                    Text(stringResource(R.string.action_restore))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingImport = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -161,6 +219,36 @@ fun SettingsScreen(
                 }
             }
 
+            item(key = "backup") {
+                Spacer(Modifier.height(8.dp))
+                SectionHeader(stringResource(R.string.settings_backup))
+                ListItem(
+                    leadingContent = { Icon(Icons.Default.Upload, contentDescription = null) },
+                    supportingContent = { Text(stringResource(R.string.settings_backup_export_desc)) },
+                    modifier = Modifier.clickable {
+                        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                        exportLauncher.launch("sift-backup-$stamp.json")
+                    },
+                ) {
+                    Text(stringResource(R.string.settings_backup_export))
+                }
+                ListItem(
+                    leadingContent = { Icon(Icons.Default.Download, contentDescription = null) },
+                    supportingContent = { Text(stringResource(R.string.settings_backup_import_desc)) },
+                    modifier = Modifier.clickable {
+                        importLauncher.launch(arrayOf("application/json", "*/*"))
+                    },
+                ) {
+                    Text(stringResource(R.string.settings_backup_import))
+                }
+                Text(
+                    text = stringResource(R.string.settings_backup_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
+
             item(key = "about") {
                 Spacer(Modifier.height(8.dp))
                 SectionHeader(stringResource(R.string.settings_about))
@@ -231,6 +319,10 @@ private fun SettingsScreenPreview() {
             onAccent = {},
             onOpenStorage = {},
             onOpenArchive = {},
+            onExportBackup = {},
+            onImportBackup = {},
+            backupMessage = null,
+            onBackupMessageShown = {},
         )
     }
 }

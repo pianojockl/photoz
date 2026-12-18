@@ -111,12 +111,17 @@ class BrowserViewModel(
     private val container: AppContainer,
     private val shareId: String,
     initialPath: SmbPath = SmbPath.Root,
+    private val forceOffline: Boolean = false,
 ) : ViewModel() {
 
     private val settings = container.settings
     private val clients = container.smbClients
 
-    private val initialStack = initialPath.walk().toList().asReversed()
+    private val initialStack = if (forceOffline) {
+        listOf(initialPath)
+    } else {
+        initialPath.walk().toList().asReversed()
+    }
     private val stack = MutableStateFlow(initialStack)
     private val refreshTick = MutableStateFlow(0)
     private val indexState = MutableStateFlow(IndexState())
@@ -705,18 +710,29 @@ class BrowserViewModel(
 
         profile = currentProfile
         return try {
+            loaderFor(currentProfile.connection)
             val entries = withContext(Dispatchers.IO) {
-                val cached = synchronized(listingCache) { listingCache[path.value] }
-                if (cached != null) {
-                    cached
+                if (forceOffline) {
+                    offlineEntries(path.value)
+                        ?: throw IllegalStateException("This folder is not available offline.")
                 } else {
-                    loaderFor(currentProfile.connection)
-                    val listed = clients.session(currentProfile.connection).list(path)
-                    synchronized(listingCache) {
-                        if (listingCache.size >= 64) listingCache.clear()
-                        listingCache[path.value] = listed
+                    val cached = synchronized(listingCache) { listingCache[path.value] }
+                    if (cached != null) {
+                        cached
+                    } else {
+                        try {
+                            val listed = clients.session(currentProfile.connection).list(path)
+                            synchronized(listingCache) {
+                                if (listingCache.size >= 64) listingCache.clear()
+                                listingCache[path.value] = listed
+                            }
+                            listed
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            offlineEntries(path.value) ?: throw e
+                        }
                     }
-                    listed
                 }
             }
             val photos = sortEntries(entries.filter { it.isPhoto }, request.sortOrder)
@@ -767,6 +783,26 @@ class BrowserViewModel(
                 loading = false,
                 sortOrder = request.sortOrder,
                 error = e.toSmbFailure().message,
+            )
+        }
+    }
+
+    /** Lists an offline folder from its local manifest, or legacy EXIF index. */
+    private suspend fun offlineEntries(folder: String): List<SmbEntry>? {
+        val record = container.workspaces.offline(shareId, folder) ?: return null
+        if (record.state != OfflineState.DONE) return null
+        val manifest = container.workspaces.offlineEntries(shareId, folder)
+        if (manifest.isNotEmpty()) return manifest
+        // Downloads made before manifests existed can be rebuilt from EXIF index.
+        val indexed = container.exifIndex.findFolder(shareId, folder)
+        if (indexed.isEmpty()) return null
+        return indexed.values.map { entity ->
+            SmbEntry(
+                path = SmbPath.parse(entity.path),
+                name = entity.path.substringAfterLast('/'),
+                isDirectory = false,
+                sizeBytes = entity.sizeBytes,
+                modifiedAt = entity.modifiedAt,
             )
         }
     }

@@ -494,6 +494,7 @@ private fun ViewerPage(
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val image = full
+        val preview = placeholder
         if (image != null) {
             ZoomableImage(
                 bitmap = image,
@@ -501,8 +502,15 @@ private fun ViewerPage(
                 onTap = onTap,
                 modifier = Modifier.fillMaxSize(),
             )
+        } else if (fullImageFailed && preview != null) {
+            // Previews-only offline folder: let the cached preview fill the screen.
+            ZoomableImage(
+                bitmap = preview,
+                onZoomChanged = onZoomChanged,
+                onTap = onTap,
+                modifier = Modifier.fillMaxSize(),
+            )
         } else {
-            val preview = placeholder
             if (preview != null) {
                 Image(
                     bitmap = preview.asImageBitmap(),

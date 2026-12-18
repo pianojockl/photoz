@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import org.pianojockl.photoz.data.backup.ConfigBackup
 import org.pianojockl.photoz.data.db.PhotozDatabase
 import org.pianojockl.photoz.data.export.PhotoExporter
 import org.pianojockl.photoz.data.media.ExifLoader
@@ -51,15 +52,17 @@ class AppContainer(context: Context) {
             PhotozDatabase.MIGRATION_2_3,
             PhotozDatabase.MIGRATION_3_4,
             PhotozDatabase.MIGRATION_4_5,
+            PhotozDatabase.MIGRATION_5_6,
         )
         .build()
 
     val photos = PhotoStore(database.photoDao())
     val exifIndex = ExifIndexStore(database.photoExifDao())
-    val workspaces = WorkspaceStore(database.workspaceDao(), database.offlineFolderDao())
+    val workspaces = WorkspaceStore(database.workspaceDao(), database.offlineFolderDao(), database.offlineEntryDao())
     val cache = CacheManager(appContext, database.photoExifDao())
     val covers = CoverStore(database.folderCoverDao())
     val exporter = PhotoExporter(appContext, smbClients, offlineFiles)
+    val backup = ConfigBackup(appContext, settings, photos, covers)
 
     init {
         scope.launch { shares.cleanup() }

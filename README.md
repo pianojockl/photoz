@@ -30,7 +30,8 @@ Sift is built around a thumbnail cache:
 - [x] Multi-select with long press: rate or reject in bulk, export originals or compare 2–4 photos with synced zoom and independent pan
 - [x] EXIF sheet (exposure, focus, camera, GPS)
 - [x] Group a folder by ISO, aperture, shutter, focal length, lens or date
-- [x] Pinned workspaces, recent folders and offline folders (previews or originals)
+- [x] Pinned workspaces, recent folders and offline folders (previews or originals), with an Offline available shelf on the home screen that works without the LAN
+- [x] Settings backup & restore (JSON via SAF: preferences, shares without passwords, ratings, folder covers)
 - [x] Catppuccin theming (Latte / Mocha follow-system, Macchiato, Frappé) with selectable accents
 - [x] Folder covers, archive undo, filter chips and bottom-sheet view options
 - [x] Long-press a folder to choose previews, originals or remove its offline copy
@@ -45,8 +46,8 @@ an APK on the [releases page](https://github.com/pianojockl/photoz/releases);
 open it on the phone and install, or:
 
 ```sh
-gh release download v0.17.0 --pattern '*.apk'
-adb install -r photoz-0.17.0-debug.apk
+gh release download v0.18.0 --pattern '*.apk'
+adb install -r photoz-0.18.0-debug.apk
 ```
 
 Untagged builds are also available as the `photoz-debug` workflow artifact.

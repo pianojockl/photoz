@@ -75,6 +75,12 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                         "browse/${folder.shareId}?$ARG_PATH=${encodePath(folder.path)}",
                     )
                 },
+                onOpenOffline = { folder ->
+                    navController.navigate(
+                        "browse/${folder.shareId}?$ARG_PATH=${encodePath(folder.path)}" +
+                            "&$ARG_OFFLINE=true",
+                    )
+                },
                 onAdd = { navController.navigate(ROUTE_EDIT) },
                 onEdit = { profile -> navController.navigate("edit/${profile.id}") },
                 onDelete = { profile -> viewModel.deleteShare(profile.id) },
@@ -93,6 +99,7 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val viewModel: SettingsViewModel = viewModel(factory = factory)
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
             val accent by viewModel.accent.collectAsStateWithLifecycle()
+            val backupMessage by viewModel.backupMessage.collectAsStateWithLifecycle()
 
             SettingsScreen(
                 themeMode = themeMode,
@@ -102,6 +109,10 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onAccent = viewModel::setAccent,
                 onOpenStorage = { navController.navigate(ROUTE_STORAGE) },
                 onOpenArchive = { navController.navigate(ROUTE_ARCHIVE) },
+                onExportBackup = viewModel::exportBackup,
+                onImportBackup = viewModel::importBackup,
+                backupMessage = backupMessage,
+                onBackupMessageShown = viewModel::consumeBackupMessage,
             )
         }
 
@@ -166,17 +177,23 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                     nullable = true
                     defaultValue = null
                 },
+                navArgument(ARG_OFFLINE) {
+                    type = NavType.BoolType
+                    defaultValue = false
+                },
             ),
         ) { entry ->
             val shareId = entry.arguments?.getString(ARG_SHARE_ID).orEmpty()
             val initialPath = decodePath(entry.arguments?.getString(ARG_PATH))
-            val factory = remember(container, shareId, initialPath) {
+            val forceOffline = entry.arguments?.getBoolean(ARG_OFFLINE) ?: false
+            val factory = remember(container, shareId, initialPath, forceOffline) {
                 viewModelFactory {
                     initializer {
                         BrowserViewModel(
                             container = container,
                             shareId = shareId,
                             initialPath = initialPath,
+                            forceOffline = forceOffline,
                         )
                     }
                 }
@@ -349,11 +366,12 @@ private fun decodePath(token: String?): SmbPath {
 private const val ARG_SHARE_ID = "shareId"
 private const val ARG_PROFILE_ID = "profileId"
 private const val ARG_PATH = "path"
+private const val ARG_OFFLINE = "offline"
 
 private const val ROUTE_SHARES = "shares"
 private const val ROUTE_STORAGE = "storage"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_ARCHIVE = "archive"
-private const val ROUTE_BROWSE = "browse/{$ARG_SHARE_ID}?$ARG_PATH={$ARG_PATH}"
+private const val ROUTE_BROWSE = "browse/{$ARG_SHARE_ID}?$ARG_PATH={$ARG_PATH}&$ARG_OFFLINE={$ARG_OFFLINE}"
 private const val ROUTE_EDIT = "edit"
 private const val ROUTE_EDIT_EXISTING = "edit/{$ARG_PROFILE_ID}"
