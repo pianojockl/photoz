@@ -46,8 +46,8 @@ an APK on the [releases page](https://github.com/pianojockl/photoz/releases);
 open it on the phone and install, or:
 
 ```sh
-gh release download v0.18.0 --pattern '*.apk'
-adb install -r photoz-0.18.0-debug.apk
+gh release download v0.18.1 --pattern '*.apk'
+adb install -r photoz-0.18.1-debug.apk
 ```
 
 Untagged builds are also available as the `photoz-debug` workflow artifact.

@@ -5,47 +5,84 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Smaller sifter bowl -->
+    <!-- Handle -->
     <path
-        android:pathData="M40.4,35.6 L67.6,35.6 C70.7,35.6 72,39.1 69.9,41.2 L58.8,55.1 C57.4,56.5 57.4,58.8 57.4,58.8 V60.9 C57.4,63.3 55.9,65 54,65 C52.1,65 50.6,63.3 50.6,60.9 V58.8 C50.6,58.8 50.6,56.5 49.2,55.1 L38.1,41.2 C35.9,39.1 37.3,35.6 40.4,35.6 Z">
+        android:pathData="M66,54.5 L82,43.5"
+        android:strokeColor="#CBA6F7"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M68.5,52.8 L80,44.5"
+        android:strokeColor="#F5E0DC"
+        android:strokeAlpha="0.6"
+        android:strokeWidth="1.3"
+        android:strokeLineCap="round" />
+
+    <!-- Small wire loop on the left -->
+    <path
+        android:pathData="M31.5,59 C26,57.5 23.5,60 24.5,63 C25.4,65.8 28.6,65.5 31,62.5"
+        android:strokeColor="#CBA6F7"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:fillColor="#00000000" />
+
+    <!-- Mesh bowl -->
+    <path
+        android:pathData="M30,57 C31,68 40,78.5 49,78.5 C58,78.5 66,68 68,57 Z">
         <aapt:attr name="android:fillColor">
             <gradient
                 android:type="linear"
-                android:startX="54"
-                android:startY="35.6"
-                android:endX="54"
-                android:endY="65"
+                android:startX="49"
+                android:startY="58"
+                android:endX="49"
+                android:endY="79"
+                android:startColor="#45475A"
+                android:endColor="#313244" />
+        </aapt:attr>
+    </path>
+    <group>
+        <clip-path android:pathData="M30,57 C31,68 40,78.5 49,78.5 C58,78.5 66,68 68,57 Z" />
+        <path
+            android:pathData="M4.0,56.0 L28.0,80.0 M8.4,56.0 L32.4,80.0 M12.8,56.0 L36.8,80.0 M17.2,56.0 L41.2,80.0 M21.6,56.0 L45.6,80.0 M26.0,56.0 L50.0,80.0 M30.4,56.0 L54.4,80.0 M34.8,56.0 L58.8,80.0 M39.2,56.0 L63.2,80.0 M43.6,56.0 L67.6,80.0 M48.0,56.0 L72.0,80.0 M52.4,56.0 L76.4,80.0 M56.8,56.0 L80.8,80.0 M61.2,56.0 L85.2,80.0 M65.6,56.0 L89.6,80.0 M70.0,56.0 L94.0,80.0 M28.0,56.0 L4.0,80.0 M32.4,56.0 L8.4,80.0 M36.8,56.0 L12.8,80.0 M41.2,56.0 L17.2,80.0 M45.6,56.0 L21.6,80.0 M50.0,56.0 L26.0,80.0 M54.4,56.0 L30.4,80.0 M58.8,56.0 L34.8,80.0 M63.2,56.0 L39.2,80.0 M67.6,56.0 L43.6,80.0 M72.0,56.0 L48.0,80.0 M76.4,56.0 L52.4,80.0 M80.8,56.0 L56.8,80.0 M85.2,56.0 L61.2,80.0 M89.6,56.0 L65.6,80.0"
+            android:strokeColor="#7F849C"
+            android:strokeAlpha="0.75"
+            android:strokeWidth="0.8"
+            android:fillColor="#00000000" />
+    </group>
+
+    <!-- Rim and mesh opening -->
+    <path
+        android:pathData="M68,57 A19,7.2 0 1,1 30,57 A19,7.2 0 1,1 68,57 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="33"
+                android:startY="51"
+                android:endX="66"
+                android:endY="64"
                 android:startColor="#B4BEFE"
                 android:centerColor="#CBA6F7"
                 android:endColor="#F5C2E7" />
         </aapt:attr>
     </path>
     <path
-        android:pathData="M42.4,39.5 L61.5,39.5"
-        android:strokeColor="#66FFFFFF"
-        android:strokeWidth="1.8"
-        android:strokeLineCap="round" />
-
-    <!-- Small photos falling into the sieve -->
-    <path android:fillColor="#B4BEFE" android:pathData="M40.2,24.0 h5.6 a2.2,2.2 0 0 1 2.2,2.2 v3.6 a2.2,2.2 0 0 1 -2.2,2.2 h-5.6 a2.2,2.2 0 0 1 -2.2,-2.2 v-3.6 a2.2,2.2 0 0 1 2.2,-2.2 Z" />
-    <path android:fillColor="#CBA6F7" android:pathData="M39.0,30.4 L41.8,26.7 L43.5,29.3 L45.2,27.4 L47.0,30.4 Z" />
-    <path android:fillColor="#F9E2AF" android:pathData="M40.8,26.2 m-1.2,0 a1.2,1.2 0 1,0 2.4,0 a1.2,1.2 0 1,0 -2.4,0 Z" />
-    <path android:fillColor="#B4BEFE" android:pathData="M51.2,22.0 h5.6 a2.2,2.2 0 0 1 2.2,2.2 v3.6 a2.2,2.2 0 0 1 -2.2,2.2 h-5.6 a2.2,2.2 0 0 1 -2.2,-2.2 v-3.6 a2.2,2.2 0 0 1 2.2,-2.2 Z" />
-    <path android:fillColor="#CBA6F7" android:pathData="M50.0,28.4 L52.8,24.7 L54.5,27.3 L56.2,25.4 L58.0,28.4 Z" />
-    <path android:fillColor="#F9E2AF" android:pathData="M51.8,24.2 m-1.2,0 a1.2,1.2 0 1,0 2.4,0 a1.2,1.2 0 1,0 -2.4,0 Z" />
-    <path android:fillColor="#B4BEFE" android:pathData="M62.2,25.0 h5.6 a2.2,2.2 0 0 1 2.2,2.2 v3.6 a2.2,2.2 0 0 1 -2.2,2.2 h-5.6 a2.2,2.2 0 0 1 -2.2,-2.2 v-3.6 a2.2,2.2 0 0 1 2.2,-2.2 Z" />
-    <path android:fillColor="#CBA6F7" android:pathData="M61.0,31.4 L63.8,27.7 L65.5,30.3 L67.2,28.4 L69.0,31.4 Z" />
-    <path android:fillColor="#F9E2AF" android:pathData="M62.8,27.2 m-1.2,0 a1.2,1.2 0 1,0 2.4,0 a1.2,1.2 0 1,0 -2.4,0 Z" />
-
-    <!-- Two keepers coming out below -->
-    <group android:rotation="-8" android:pivotX="44" android:pivotY="78">
-        <path android:fillColor="#B4BEFE" android:pathData="M37.7,72.0 h12.6 a2.2,2.2 0 0 1 2.2,2.2 v7.6 a2.2,2.2 0 0 1 -2.2,2.2 h-12.6 a2.2,2.2 0 0 1 -2.2,-2.2 v-7.6 a2.2,2.2 0 0 1 2.2,-2.2 Z" />
-        <path android:fillColor="#CBA6F7" android:pathData="M37.2,82.4 L42.0,76.1 L44.9,79.9 L47.7,77.0 L50.8,82.4 Z" />
-        <path android:fillColor="#F9E2AF" android:pathData="M40.3,75.4 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0 Z" />
+        android:pathData="M65.6,57 A16.6,5.4 0 1,1 32.4,57 A16.6,5.4 0 1,1 65.6,57 Z"
+        android:fillColor="#181825" />
+    <group>
+        <clip-path android:pathData="M65.6,57 A16.6,5.4 0 1,1 32.4,57 A16.6,5.4 0 1,1 65.6,57 Z" />
+        <path
+            android:pathData="M13.0,49.0 L29.0,65.0 M17.2,49.0 L33.2,65.0 M21.4,49.0 L37.4,65.0 M25.6,49.0 L41.6,65.0 M29.8,49.0 L45.8,65.0 M34.0,49.0 L50.0,65.0 M38.2,49.0 L54.2,65.0 M42.4,49.0 L58.4,65.0 M46.6,49.0 L62.6,65.0 M50.8,49.0 L66.8,65.0 M55.0,49.0 L71.0,65.0 M59.2,49.0 L75.2,65.0 M63.4,49.0 L79.4,65.0 M67.6,49.0 L83.6,65.0 M29.0,49.0 L13.0,65.0 M33.2,49.0 L17.2,65.0 M37.4,49.0 L21.4,65.0 M41.6,49.0 L25.6,65.0 M45.8,49.0 L29.8,65.0 M50.0,49.0 L34.0,65.0 M54.2,49.0 L38.2,65.0 M58.4,49.0 L42.4,65.0 M62.6,49.0 L46.6,65.0 M66.8,49.0 L50.8,65.0 M71.0,49.0 L55.0,65.0 M75.2,49.0 L59.2,65.0 M79.4,49.0 L63.4,65.0 M83.6,49.0 L67.6,65.0"
+            android:strokeColor="#9399B2"
+            android:strokeAlpha="0.85"
+            android:strokeWidth="0.8"
+            android:fillColor="#00000000" />
     </group>
-    <group android:rotation="8" android:pivotX="64" android:pivotY="79">
-        <path android:fillColor="#B4BEFE" android:pathData="M57.7,73.0 h12.6 a2.2,2.2 0 0 1 2.2,2.2 v7.6 a2.2,2.2 0 0 1 -2.2,2.2 h-12.6 a2.2,2.2 0 0 1 -2.2,-2.2 v-7.6 a2.2,2.2 0 0 1 2.2,-2.2 Z" />
-        <path android:fillColor="#CBA6F7" android:pathData="M57.2,83.4 L62.0,77.1 L64.8,80.9 L67.7,78.0 L70.8,83.4 Z" />
-        <path android:fillColor="#F9E2AF" android:pathData="M60.3,76.4 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0 Z" />
-    </group>
+    <path
+        android:pathData="M35,53.6 C40,50.2 58,50.2 63,53.6"
+        android:strokeColor="#F5E0DC"
+        android:strokeAlpha="0.55"
+        android:strokeWidth="1.2"
+        android:strokeLineCap="round"
+        android:fillColor="#00000000" />
 </vector>
