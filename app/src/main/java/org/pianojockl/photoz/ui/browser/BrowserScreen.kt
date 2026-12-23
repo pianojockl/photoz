@@ -1937,7 +1937,7 @@ private fun LoadingState() {
         verticalArrangement = Arrangement.spacedBy(4.dp),
         userScrollEnabled = false,
     ) {
-        gridItems(18) { _ ->
+        gridItems((0 until 18).toList(), key = { it }) { _ ->
             Box(
                 modifier = Modifier
                     .aspectRatio(1f)
