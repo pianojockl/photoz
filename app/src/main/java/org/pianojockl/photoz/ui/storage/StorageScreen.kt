@@ -5,6 +5,7 @@ package org.pianojockl.photoz.ui.storage
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Folder
@@ -72,6 +74,7 @@ fun StorageScreen(
     onClearShares: () -> Unit,
     onClearExif: () -> Unit,
     onClearOfflineOriginals: () -> Unit,
+    onCancelOffline: (OfflineFolderEntity) -> Unit,
     onRemoveOffline: (OfflineFolderEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -227,6 +230,7 @@ fun StorageScreen(
                         folder = folder,
                         shareLabel = shareLabels[folder.shareId].orEmpty(),
                         cover = covers["${folder.shareId}|${folder.path}"],
+                        onCancel = { onCancelOffline(folder) },
                         onDelete = { pendingFolder = folder },
                     )
                 }
@@ -388,6 +392,7 @@ private fun OfflineRow(
     folder: OfflineFolderEntity,
     shareLabel: String,
     cover: FolderCoverEntity?,
+    onCancel: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val modeLabel = stringResource(
@@ -419,14 +424,35 @@ private fun OfflineRow(
             )
         },
         supportingContent = {
-            Text(text = detail, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Column {
+                Text(text = detail, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if ((folder.state == OfflineState.RUNNING || folder.state == OfflineState.QUEUED) &&
+                    folder.total > 0
+                ) {
+                    Spacer(Modifier.height(4.dp))
+                    LinearProgressIndicator(
+                        progress = { folder.done.toFloat() / folder.total },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
         },
         trailingContent = {
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = stringResource(R.string.storage_remove_folder_title),
-                )
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                if (folder.state == OfflineState.RUNNING || folder.state == OfflineState.QUEUED) {
+                    IconButton(onClick = onCancel) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = stringResource(R.string.offline_cancel),
+                        )
+                    }
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(
+                        imageVector = Icons.Default.Delete,
+                        contentDescription = stringResource(R.string.storage_remove_folder_title),
+                    )
+                }
             }
         },
     ) {
@@ -478,6 +504,7 @@ private fun StorageScreenPreview() {
             onClearShares = {},
             onClearExif = {},
             onClearOfflineOriginals = {},
+            onCancelOffline = {},
             onRemoveOffline = {},
         )
     }

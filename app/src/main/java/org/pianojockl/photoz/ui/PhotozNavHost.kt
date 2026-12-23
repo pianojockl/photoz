@@ -164,6 +164,7 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onClearShares = viewModel::clearShares,
                 onClearExif = viewModel::clearExifIndex,
                 onClearOfflineOriginals = viewModel::clearOfflineOriginals,
+                onCancelOffline = viewModel::cancelOffline,
                 onRemoveOffline = viewModel::removeOffline,
             )
         }

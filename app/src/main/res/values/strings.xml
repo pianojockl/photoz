@@ -290,4 +290,24 @@
     <string name="backup_exported">Backup exported</string>
     <string name="backup_imported">Backup restored. Share passwords are not included; re-enter any missing ones.</string>
     <string name="backup_failed">Could not read or write the backup file</string>
+    <string name="search_action">Search folder</string>
+    <string name="search_title">Search this folder</string>
+    <string name="search_filename">File name</string>
+    <string name="search_lens">Lens</string>
+    <string name="search_iso">ISO</string>
+    <string name="search_date">Date taken</string>
+    <string name="search_any">Any</string>
+    <string name="search_clear">Clear search</string>
+    <string name="search_done">Done</string>
+    <string name="search_empty">No photos match your search.</string>
+    <string name="search_index_hint">Index this folder to filter by lens, ISO or date.</string>
+    <string name="search_active_chip">Search active</string>
+    <string name="folder_summary">Folder summary</string>
+    <string name="summary_title">Folder summary</string>
+    <string name="summary_body">%1$d photos\n%2$d keepers ★\n%3$d rejected ✗\n%4$d unrated</string>
+    <string name="compare_link_pan">Link pan</string>
+    <string name="compare_unlink_pan">Unlink pan</string>
+    <string name="compare_blink">A/B blink</string>
+    <string name="compare_split">Split view</string>
+    <string name="compare_blink_hint">Tap to switch A/B</string>
 </resources>

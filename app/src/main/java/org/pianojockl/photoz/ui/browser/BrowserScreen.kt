@@ -76,9 +76,11 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -96,6 +98,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -225,9 +228,55 @@ fun BrowserScreen(
     onToggleHideArchived: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val visiblePhotos = remember(state.photos, state.reviews, state.filter) {
+    val filterPhotos = remember(state.photos, state.reviews, state.filter) {
         state.visiblePhotos
     }
+    var searchSheet by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    var searchLens by remember { mutableStateOf<String?>(null) }
+    var searchIso by remember { mutableStateOf<Int?>(null) }
+    var searchDate by remember { mutableStateOf<String?>(null) }
+    val searchActive = searchQuery.isNotBlank() ||
+        searchLens != null ||
+        searchIso != null ||
+        searchDate != null
+    val visiblePhotos = remember(
+        filterPhotos,
+        state.exif,
+        searchQuery,
+        searchLens,
+        searchIso,
+        searchDate,
+        searchActive,
+    ) {
+        if (!searchActive) {
+            filterPhotos
+        } else {
+            filterPhotos.filter { entry ->
+                val exif = state.exif[entry.path.value]
+                (searchQuery.isBlank() ||
+                    entry.name.contains(searchQuery.trim(), ignoreCase = true)) &&
+                    (searchLens == null || exif?.lens == searchLens) &&
+                    (searchIso == null || exif?.iso == searchIso) &&
+                    (searchDate == null || exif?.takenAt?.take(10) == searchDate)
+            }
+        }
+    }
+    val clearSearch = {
+        searchQuery = ""
+        searchLens = null
+        searchIso = null
+        searchDate = null
+    }
+    LaunchedEffect(state.path.value) {
+        clearSearch()
+        searchSheet = false
+    }
+    LaunchedEffect(searchQuery, searchLens, searchIso, searchDate) {
+        onClearSelection()
+        onClearFolderSelection()
+    }
+    var summaryOpen by remember { mutableStateOf(false) }
     var offlineDialog by remember { mutableStateOf(false) }
     var organizeSheet by remember { mutableStateOf(false) }
     var offlineFolder by remember { mutableStateOf<SmbEntry?>(null) }
@@ -321,6 +370,17 @@ fun BrowserScreen(
                     }
                 },
                 actions = {
+                    IconButton(onClick = { searchSheet = true }) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = stringResource(R.string.search_action),
+                            tint = if (searchActive) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                        )
+                    }
                     MoreMenu(
                         isPinned = state.isPinned,
                         hideArchived = state.hideArchived,
@@ -330,6 +390,7 @@ fun BrowserScreen(
                         onOrganize = { organizeSheet = true },
                         onOffline = { offlineDialog = true },
                         onChooseCover = if (state.photos.isNotEmpty()) ({ coverPicker = true }) else null,
+                        onSummary = { summaryOpen = true },
                     )
                 },
             )
@@ -378,9 +439,13 @@ fun BrowserScreen(
                     onRetry = onRefresh,
                     onBack = onBackToShares,
                 )
-                state.photos.isNotEmpty() && visiblePhotos.isEmpty() && state.folders.isEmpty() -> FilterEmptyState(
-                    onShowAll = { onFilterChange(PhotoFilter.ALL) },
-                )
+                state.photos.isNotEmpty() && visiblePhotos.isEmpty() && state.folders.isEmpty() -> {
+                    if (searchActive) {
+                        SearchEmptyState(onClear = clearSearch)
+                    } else {
+                        FilterEmptyState(onShowAll = { onFilterChange(PhotoFilter.ALL) })
+                    }
+                }
                 else -> ContentGrid(
                     state = state,
                     photos = visiblePhotos,
@@ -397,6 +462,8 @@ fun BrowserScreen(
                     savedPositions = savedPositions,
                     scrollTarget = scrollTarget,
                     onScrollTargetConsumed = onScrollTargetConsumed,
+                    searchActive = searchActive,
+                    onOpenSearch = { searchSheet = true },
                     loadThumbnail = loadThumbnail,
                 )
             }
@@ -471,6 +538,54 @@ fun BrowserScreen(
         )
     }
 
+    if (searchSheet) {
+        SearchSheet(
+            query = searchQuery,
+            onQuery = { searchQuery = it },
+            lens = searchLens,
+            onLens = { searchLens = it },
+            iso = searchIso,
+            onIso = { searchIso = it },
+            date = searchDate,
+            onDate = { searchDate = it },
+            exif = state.exif,
+            onIndexFolder = {
+                searchSheet = false
+                onIndexFolder()
+            },
+            onClear = clearSearch,
+            onDismiss = { searchSheet = false },
+        )
+    }
+
+    if (summaryOpen) {
+        val keepers = state.photos.count { state.reviews[it.path.value]?.rating == Rating.KEEPER }
+        val rejects = state.photos.count { state.reviews[it.path.value]?.rating == Rating.REJECT }
+        val unrated = state.photos.count {
+            (state.reviews[it.path.value]?.rating ?: Rating.NONE) == Rating.NONE
+        }
+        AlertDialog(
+            onDismissRequest = { summaryOpen = false },
+            title = { Text(stringResource(R.string.summary_title)) },
+            text = {
+                Text(
+                    stringResource(
+                        R.string.summary_body,
+                        state.photos.size,
+                        keepers,
+                        rejects,
+                        unrated,
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { summaryOpen = false }) {
+                    Text(stringResource(R.string.action_close))
+                }
+            },
+        )
+    }
+
     if (organizeSheet) {
         OrganizeSheet(
             sortOrder = state.sortOrder,
@@ -489,6 +604,7 @@ fun BrowserScreen(
         PhotoCompare(
             photos = entries,
             reviews = state.reviews,
+            exif = state.exif,
             onClose = { compareEntries = null },
             onRate = onRate,
             loadFullImage = loadFullImage,
@@ -545,6 +661,7 @@ private fun MoreMenu(
     onOrganize: () -> Unit,
     onOffline: () -> Unit,
     onChooseCover: (() -> Unit)?,
+    onSummary: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -597,6 +714,14 @@ private fun MoreMenu(
                 onClick = {
                     expanded = false
                     onOrganize()
+                },
+            )
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.folder_summary)) },
+                leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    onSummary()
                 },
             )
             DropdownMenuItem(
@@ -756,6 +881,178 @@ private fun OfflineDialog(
                 modifier = Modifier.align(Alignment.End),
             ) {
                 Text(stringResource(R.string.action_close))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchEmptyState(onClear: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Default.Search,
+            contentDescription = null,
+            modifier = Modifier.size(56.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.search_empty),
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(24.dp))
+        Button(onClick = onClear) {
+            Text(stringResource(R.string.search_clear))
+        }
+    }
+}
+
+@Composable
+private fun SearchSheet(
+    query: String,
+    onQuery: (String) -> Unit,
+    lens: String?,
+    onLens: (String?) -> Unit,
+    iso: Int?,
+    onIso: (Int?) -> Unit,
+    date: String?,
+    onDate: (String?) -> Unit,
+    exif: Map<String, PhotoExifEntity>,
+    onIndexFolder: () -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val lenses = remember(exif) {
+        exif.values.mapNotNull { it.lens?.takeIf { value -> value.isNotBlank() } }.distinct().sorted()
+    }
+    val isos = remember(exif) {
+        exif.values.mapNotNull { it.iso }.distinct().sorted()
+    }
+    val dates = remember(exif) {
+        exif.values.mapNotNull { it.takenAt?.take(10)?.takeIf { value -> value.isNotBlank() } }
+            .distinct()
+            .sortedDescending()
+    }
+    val indexed = exif.isNotEmpty()
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.search_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQuery,
+                label = { Text(stringResource(R.string.search_filename)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (lenses.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.search_lens),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = lens == null,
+                        onClick = { onLens(null) },
+                        label = { Text(stringResource(R.string.search_any)) },
+                    )
+                    lenses.forEach { option ->
+                        FilterChip(
+                            selected = lens == option,
+                            onClick = { onLens(if (lens == option) null else option) },
+                            label = { Text(option, maxLines = 1) },
+                        )
+                    }
+                }
+            }
+            if (isos.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.search_iso),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = iso == null,
+                        onClick = { onIso(null) },
+                        label = { Text(stringResource(R.string.search_any)) },
+                    )
+                    isos.forEach { option ->
+                        FilterChip(
+                            selected = iso == option,
+                            onClick = { onIso(if (iso == option) null else option) },
+                            label = { Text(option.toString()) },
+                        )
+                    }
+                }
+            }
+            if (dates.isNotEmpty()) {
+                Text(
+                    text = stringResource(R.string.search_date),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = date == null,
+                        onClick = { onDate(null) },
+                        label = { Text(stringResource(R.string.search_any)) },
+                    )
+                    dates.forEach { option ->
+                        FilterChip(
+                            selected = date == option,
+                            onClick = { onDate(if (date == option) null else option) },
+                            label = { Text(option.replace(':', '-')) },
+                        )
+                    }
+                }
+            }
+            if (!indexed) {
+                Text(
+                    text = stringResource(R.string.search_index_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(onClick = onIndexFolder) {
+                    Text(stringResource(R.string.index_action))
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onClear) {
+                    Text(stringResource(R.string.search_clear))
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.search_done))
+                }
             }
         }
     }
@@ -1189,6 +1486,8 @@ private fun ContentGrid(
     savedPositions: MutableMap<String, Pair<Int, Int>>,
     scrollTarget: String?,
     onScrollTargetConsumed: () -> Unit,
+    searchActive: Boolean,
+    onOpenSearch: () -> Unit,
     loadThumbnail: suspend (SmbEntry) -> Bitmap?,
 ) {
     val gridState = key(state.path.value) {
@@ -1361,6 +1660,8 @@ private fun ContentGrid(
                 current = state.filter,
                 onSelect = onFilterChange,
                 onJumpToGroup = if (grouped) ({ groupSheet = true }) else null,
+                searchActive = searchActive,
+                onSearchClick = onOpenSearch,
             )
         }
 
@@ -1762,6 +2063,8 @@ private fun FilterChipsRow(
     current: PhotoFilter,
     onSelect: (PhotoFilter) -> Unit,
     onJumpToGroup: (() -> Unit)?,
+    searchActive: Boolean,
+    onSearchClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -1783,6 +2086,13 @@ private fun FilterChipsRow(
                 selected = false,
                 onClick = onJumpToGroup,
                 label = { Text(stringResource(R.string.jump_to_group)) },
+            )
+        }
+        if (searchActive) {
+            FilterChip(
+                selected = true,
+                onClick = onSearchClick,
+                label = { Text(stringResource(R.string.search_active_chip)) },
             )
         }
     }

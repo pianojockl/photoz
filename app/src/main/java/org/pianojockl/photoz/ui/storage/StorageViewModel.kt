@@ -86,6 +86,13 @@ class StorageViewModel(private val container: AppContainer) : ViewModel() {
         originals.forEach { container.workspaces.deleteOffline(it.shareId, it.path) }
     }
 
+    fun cancelOffline(folder: OfflineFolderEntity) {
+        container.cancelOffline(folder.shareId, folder.path)
+        viewModelScope.launch {
+            container.workspaces.markCancelled(folder.shareId, folder.path)
+        }
+    }
+
     fun removeOffline(folder: OfflineFolderEntity) = perform {
         container.cancelOffline(folder.shareId, folder.path)
         container.offlineFiles.deleteFolder(folder.shareId, folder.path)
