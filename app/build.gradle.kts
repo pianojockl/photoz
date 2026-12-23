@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "org.pianojockl.photoz"
+    namespace = "org.pianojockl.sift"
     compileSdk {
         version = release(37) {
             // Compose 1.13 requires at least API 37.1.
@@ -14,11 +14,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "org.pianojockl.photoz"
+        applicationId = "org.pianojockl.sift"
         minSdk = 33
         targetSdk = 37
-        versionCode = 27
-        versionName = "0.22.0"
+        versionCode = 28
+        versionName = "1.0.0"
     }
 
     buildTypes {

@@ -29,9 +29,9 @@ this roadmap should make that workflow faster, clearer, or more pleasant.
   5. verify `photoz-<version>-debug.apk` in the release.
 - Current versions: Kotlin 2.2.10, AGP 9.5.3, Compose BOM 2026.12.00,
   Room 2.8.5 + KSP, minSdk 33, target/compileSdk 37.2.
-- The app is now display-named “Sift” but the application id remains
-  `org.pianojockl.photoz`. Do **not** rename the package casually; that would
-  make Android treat an update as a new app and destroy user data.
+- The app is officially “Sift” with application id `org.pianojockl.sift` since
+  v1.0.0. Migrating from the old `org.pianojockl.photoz` build is done through
+  Settings → Backup & restore (passphrase-protected backup v2 includes passwords).
 
 ### Explicitly out of scope (do not resurrect)
 

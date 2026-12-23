@@ -54,13 +54,13 @@ jobs:
         run: |
           version=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/photoz-${version}-debug.apk"
-          echo "APK: photoz-${version}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist/sift-${version}-debug.apk"
+          echo "APK: sift-${version}-debug.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@v7
         with:
-          name: photoz-debug
+          name: sift-debug
           path: dist/*.apk
           if-no-files-found: error
           retention-days: 30
@@ -71,5 +71,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/*.apk \
-            --title "Photoz $GITHUB_REF_NAME" \
+            --title "Sift $GITHUB_REF_NAME" \
             --generate-notes

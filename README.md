@@ -59,18 +59,19 @@ an APK on the [releases page](https://github.com/pianojockl/photoz/releases);
 open it on the phone and install, or:
 
 ```sh
-gh release download v0.22.0 --pattern '*.apk'
-adb install -r photoz-0.22.0-debug.apk
+gh release download v1.0.0 --pattern '*.apk'
+adb install -r sift-1.0.0-debug.apk
 ```
 
-Untagged builds are also available as the `photoz-debug` workflow artifact.
+Untagged builds are also available as the `sift-debug` workflow artifact.
 
 The debug signing key is cached in CI, so updates install over an existing
 build.
 
-## Requirements
+## Requirements and migration
 
 - Android 13+ (API 33), developed against Android 17 / API 37
+- Application id is now `org.pianojockl.sift`. To migrate from the old `org.pianojockl.photoz` build: export a backup in the old app (set a passphrase to include share passwords), install Sift 1.0, and restore the backup in Settings.
 - SMB2/3 share (tested with Samba)
 
 ## License
