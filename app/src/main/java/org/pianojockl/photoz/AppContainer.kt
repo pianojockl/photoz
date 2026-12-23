@@ -20,6 +20,7 @@ import org.pianojockl.photoz.data.media.ExifLoader
 import org.pianojockl.photoz.data.media.FullImageLoader
 import org.pianojockl.photoz.data.media.ThumbnailLoader
 import org.pianojockl.photoz.data.offline.ARG_MODE
+import org.pianojockl.photoz.data.offline.ARG_RECURSIVE
 import org.pianojockl.photoz.data.offline.ARG_PATH
 import org.pianojockl.photoz.data.offline.ARG_SHARE_ID
 import org.pianojockl.photoz.data.offline.OfflineFiles
