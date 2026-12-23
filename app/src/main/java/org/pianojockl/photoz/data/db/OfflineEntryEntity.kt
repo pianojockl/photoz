@@ -14,6 +14,7 @@ data class OfflineEntryEntity(
     val name: String,
     val sizeBytes: Long,
     val modifiedAt: Long,
+    val isDirectory: Boolean = false,
 )
 
 @Dao
@@ -27,4 +28,10 @@ interface OfflineEntryDao {
 
     @Query("DELETE FROM offline_entries WHERE shareId = :shareId AND folder = :folder")
     suspend fun clearFolder(shareId: String, folder: String)
+
+    @Query(
+        "DELETE FROM offline_entries WHERE shareId = :shareId AND " +
+            "(path = :folder OR path LIKE :prefix)",
+    )
+    suspend fun clearFolderTree(shareId: String, folder: String, prefix: String)
 }

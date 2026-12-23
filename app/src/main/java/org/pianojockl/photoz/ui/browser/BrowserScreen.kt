@@ -106,6 +106,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -211,10 +212,10 @@ fun BrowserScreen(
     onToggleSelectAll: () -> Unit,
     onClearSelection: () -> Unit,
     onTogglePin: () -> Unit,
-    onOfflineStart: (OfflineMode) -> Unit,
+    onOfflineStart: (OfflineMode, Boolean) -> Unit,
     onOfflineCancel: () -> Unit,
     onOfflineRemove: () -> Unit,
-    onOfflineStartFor: (String, OfflineMode) -> Unit,
+    onOfflineStartFor: (String, OfflineMode, Boolean) -> Unit,
     onOfflineCancelFor: (String) -> Unit,
     onOfflineRemoveFor: (String) -> Unit,
     onToggleFolderSelect: (SmbEntry) -> Unit,
@@ -505,8 +506,8 @@ fun BrowserScreen(
             folderName = folder.name,
             offline = state.offlineFolders[folder.path.value],
             indexed = state.indexedFolders.contains(folder.path.value),
-            onStart = { mode ->
-                onOfflineStartFor(folder.path.value, mode)
+            onStart = { mode, recursive ->
+                onOfflineStartFor(folder.path.value, mode, recursive)
                 offlineFolder = null
             },
             onCancel = {
@@ -779,7 +780,7 @@ private fun OfflineBanner(offline: OfflineFolderEntity, onCancel: () -> Unit) {
 @Composable
 private fun OfflineDialog(
     offline: OfflineFolderEntity?,
-    onStart: (OfflineMode) -> Unit,
+    onStart: (OfflineMode, Boolean) -> Unit,
     onCancel: () -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
@@ -792,6 +793,9 @@ private fun OfflineDialog(
     val mode = offline?.mode ?: OfflineMode.PREVIEWS
     val bytes = offline?.bytes ?: 0L
     val error = offline?.error
+    var recursive by remember(folderName, offline?.state, offline?.recursive) {
+        mutableStateOf(offline?.recursive ?: false)
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
@@ -821,6 +825,13 @@ private fun OfflineDialog(
                             progress = { if (total > 0) done.toFloat() / total else 0f },
                             modifier = Modifier.fillMaxWidth(),
                         )
+                        if (offline?.recursive == true) {
+                            Text(
+                                text = stringResource(R.string.offline_recursive_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                         TextButton(onClick = onCancel) {
                             Text(stringResource(R.string.offline_cancel))
                         }
@@ -834,13 +845,31 @@ private fun OfflineDialog(
                                 stringResource(R.string.offline_done_previews, done)
                             },
                         )
-                        TextButton(onClick = onRemove) {
-                            Text(stringResource(R.string.offline_remove))
+                        if (offline?.recursive == true) {
+                            Text(
+                                text = stringResource(R.string.offline_recursive_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { onStart(mode, offline?.recursive == true) }) {
+                                Text(stringResource(R.string.offline_update))
+                            }
+                            TextButton(onClick = onRemove) {
+                                Text(stringResource(R.string.offline_remove))
+                            }
                         }
                     }
 
                     else -> {
-                        Text(stringResource(R.string.offline_intro))
+                        Text(
+                            text = if (state == OfflineState.CANCELLED) {
+                                stringResource(R.string.offline_cancelled)
+                            } else {
+                                stringResource(R.string.offline_intro)
+                            },
+                        )
                         if (state == OfflineState.FAILED) {
                             Text(
                                 text = error ?: stringResource(R.string.offline_failed),
@@ -848,14 +877,28 @@ private fun OfflineDialog(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.offline_recursive_label),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(
+                                checked = recursive,
+                                onCheckedChange = { recursive = it },
+                            )
+                        }
                         Button(
-                            onClick = { onStart(OfflineMode.PREVIEWS) },
+                            onClick = { onStart(OfflineMode.PREVIEWS, recursive) },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(stringResource(R.string.offline_previews))
                         }
                         OutlinedButton(
-                            onClick = { onStart(OfflineMode.ORIGINALS) },
+                            onClick = { onStart(OfflineMode.ORIGINALS, recursive) },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
                             Text(stringResource(R.string.offline_originals))
@@ -2549,10 +2592,10 @@ private fun BrowserScreenPreview() {
             onToggleSelectAll = {},
             onClearSelection = {},
             onTogglePin = {},
-            onOfflineStart = {},
+            onOfflineStart = { _, _ -> },
             onOfflineCancel = {},
             onOfflineRemove = {},
-            onOfflineStartFor = { _, _ -> },
+            onOfflineStartFor = { _, _, _ -> },
             onOfflineCancelFor = {},
             onOfflineRemoveFor = {},
             onToggleFolderSelect = {},

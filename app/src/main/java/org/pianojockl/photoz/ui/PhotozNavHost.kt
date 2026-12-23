@@ -149,6 +149,7 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val offlineFolders by viewModel.offlineFolders.collectAsStateWithLifecycle()
             val shareLabels by viewModel.shareLabels.collectAsStateWithLifecycle()
             val covers by viewModel.covers.collectAsStateWithLifecycle()
+            val thumbnailLimitMb by viewModel.thumbnailLimitMb.collectAsStateWithLifecycle()
             val working by viewModel.working.collectAsStateWithLifecycle()
 
             StorageScreen(
@@ -156,12 +157,14 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 offlineFolders = offlineFolders,
                 shareLabels = shareLabels,
                 covers = covers,
+                thumbnailLimitMb = thumbnailLimitMb,
                 working = working,
                 onBack = { navController.popBackStack() },
                 onRefresh = viewModel::refresh,
                 onClearThumbnails = viewModel::clearThumbnails,
                 onClearFullImages = viewModel::clearFullImages,
                 onClearShares = viewModel::clearShares,
+                onThumbnailLimit = viewModel::setThumbnailLimit,
                 onClearExif = viewModel::clearExifIndex,
                 onClearOfflineOriginals = viewModel::clearOfflineOriginals,
                 onCancelOffline = viewModel::cancelOffline,

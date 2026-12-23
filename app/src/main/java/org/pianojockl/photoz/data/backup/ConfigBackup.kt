@@ -197,6 +197,7 @@ class ConfigBackup(
         put("thumbnailShape", prefs.thumbnailShape.name)
         put("hideArchivedFolders", prefs.hideArchivedFolders)
         put("archivedFolders", JSONArray(prefs.archivedFolders.toList()))
+        put("thumbnailLimitMb", prefs.thumbnailLimitMb)
         put("recentFolders", JSONArray().apply {
             prefs.recentFolders.forEach { folder ->
                 put(
@@ -244,6 +245,7 @@ class ConfigBackup(
             hideArchivedFolders = obj.optBoolean("hideArchivedFolders", false),
             archivedFolders = archived,
             recentFolders = recent,
+            thumbnailLimitMb = obj.optInt("thumbnailLimitMb", 0),
         )
     }
 }

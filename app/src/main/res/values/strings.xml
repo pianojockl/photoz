@@ -310,4 +310,14 @@
     <string name="compare_blink">A/B blink</string>
     <string name="compare_split">Split view</string>
     <string name="compare_blink_hint">Tap to switch A/B</string>
+    <string name="offline_recursive_label">Include subfolders</string>
+    <string name="offline_recursive_note">Includes subfolders</string>
+    <string name="offline_update">Update offline copy</string>
+    <string name="offline_cancelled">Cancelled — update to finish downloading</string>
+    <string name="storage_limit_title">Automatic cleanup</string>
+    <string name="storage_limit_label">Keep thumbnail previews under</string>
+    <string name="storage_limit_unlimited">Unlimited</string>
+    <string name="storage_limit_mb">%1$d MB</string>
+    <string name="storage_limit_gb">%1$d GB</string>
+    <string name="storage_limit_note">Oldest previews are removed automatically when the limit is exceeded. Offline originals are never deleted.</string>
 </resources>

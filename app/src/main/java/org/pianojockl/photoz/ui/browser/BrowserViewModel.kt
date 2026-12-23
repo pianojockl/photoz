@@ -515,16 +515,22 @@ class BrowserViewModel(
         }
     }
 
-    fun startOffline(mode: OfflineMode) {
-        startOfflineFor(state.value.path.value, mode)
+    fun startOffline(mode: OfflineMode, recursive: Boolean) {
+        startOfflineFor(state.value.path.value, mode, recursive)
     }
 
     /** Queues an offline copy for any folder, not just the open one. */
-    fun startOfflineFor(folder: String, mode: OfflineMode) {
+    fun startOfflineFor(folder: String, mode: OfflineMode, recursive: Boolean) {
         viewModelScope.launch {
-            container.workspaces.markOffline(shareId, folder, mode, OfflineState.QUEUED)
+            container.workspaces.markOffline(
+                shareId = shareId,
+                path = folder,
+                mode = mode,
+                state = OfflineState.QUEUED,
+                recursive = recursive,
+            )
         }
-        container.enqueueOffline(shareId, folder, mode)
+        container.enqueueOffline(shareId, folder, mode, recursive)
     }
 
     fun cancelOffline() {
@@ -789,8 +795,7 @@ class BrowserViewModel(
 
     /** Lists an offline folder from its local manifest, or legacy EXIF index. */
     private suspend fun offlineEntries(folder: String): List<SmbEntry>? {
-        val record = container.workspaces.offline(shareId, folder) ?: return null
-        if (record.state != OfflineState.DONE) return null
+        val record = container.workspaces.coveringOffline(shareId, folder) ?: return null
         val manifest = container.workspaces.offlineEntries(shareId, folder)
         if (manifest.isNotEmpty()) return manifest
         // Downloads made before manifests existed can be rebuilt from EXIF index.

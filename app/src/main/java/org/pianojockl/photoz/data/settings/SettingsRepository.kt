@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -30,6 +31,7 @@ data class BackupPrefs(
     val hideArchivedFolders: Boolean = false,
     val archivedFolders: Set<String> = emptySet(),
     val recentFolders: List<RecentFolder> = emptyList(),
+    val thumbnailLimitMb: Int = 0,
 )
 
 /** A folder opened recently, shown on the home screen. */
@@ -74,6 +76,10 @@ class SettingsRepository(context: Context) {
 
     val hideArchivedFolders: Flow<Boolean> = store.data.map { prefs ->
         prefs[KEY_HIDE_ARCHIVED] ?: false
+    }
+
+    val thumbnailLimitMb: Flow<Int> = store.data.map { prefs ->
+        prefs[KEY_THUMBNAIL_LIMIT_MB] ?: 0
     }
 
     val themeMode: Flow<AppThemeMode> = store.data.map { prefs ->
@@ -204,6 +210,7 @@ class SettingsRepository(context: Context) {
             hideArchivedFolders = prefs[KEY_HIDE_ARCHIVED] ?: false,
             archivedFolders = prefs[KEY_ARCHIVED_FOLDERS] ?: emptySet(),
             recentFolders = decodeRecent(prefs[KEY_RECENT_FOLDERS]),
+            thumbnailLimitMb = prefs[KEY_THUMBNAIL_LIMIT_MB] ?: 0,
         )
     }
 
@@ -220,6 +227,13 @@ class SettingsRepository(context: Context) {
             data[KEY_HIDE_ARCHIVED] = prefs.hideArchivedFolders
             data[KEY_ARCHIVED_FOLDERS] = prefs.archivedFolders
             data[KEY_RECENT_FOLDERS] = encodedRecent
+            data[KEY_THUMBNAIL_LIMIT_MB] = prefs.thumbnailLimitMb
+        }
+    }
+
+    suspend fun setThumbnailLimitMb(limitMb: Int) {
+        store.edit { prefs ->
+            prefs[KEY_THUMBNAIL_LIMIT_MB] = limitMb.coerceAtLeast(0)
         }
     }
 
@@ -363,6 +377,7 @@ class SettingsRepository(context: Context) {
         val KEY_THEME_MODE = stringPreferencesKey("themeMode")
         val KEY_ACCENT = stringPreferencesKey("accent")
         val KEY_RECENT_FOLDERS = stringPreferencesKey("recentFolders")
+        val KEY_THUMBNAIL_LIMIT_MB = intPreferencesKey("thumbnailLimitMb")
 
         val KEY_LEGACY_HOST = stringPreferencesKey("host")
         val KEY_LEGACY_SHARE = stringPreferencesKey("share")

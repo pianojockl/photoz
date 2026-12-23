@@ -58,6 +58,25 @@ class CacheManager(
         ThumbnailLoader.clearMemoryCache()
     }
 
+    /** Evicts the oldest previews until the thumbnail cache fits [maxBytes]. */
+    suspend fun trimThumbnails(maxBytes: Long) = withContext(Dispatchers.IO) {
+        if (maxBytes <= 0L) return@withContext
+        val root = File(context.filesDir, "thumbnails")
+        if (!root.isDirectory) return@withContext
+        val files = root.walkTopDown().filter { it.isFile }.sortedBy { it.lastModified() }
+        var total = files.sumOf { it.length() }
+        if (total <= maxBytes) return@withContext
+        for (file in files) {
+            if (total <= maxBytes) break
+            val size = file.length()
+            if (file.delete()) {
+                total -= size
+                file.parentFile?.takeIf { it.listFiles()?.isEmpty() == true }?.delete()
+            }
+        }
+        ThumbnailLoader.clearMemoryCache()
+    }
+
     suspend fun clearFullImages() = withContext(Dispatchers.IO) {
         File(context.filesDir, "full").deleteRecursively()
         FullImageLoader.clearMemoryCache()

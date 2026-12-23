@@ -2,7 +2,9 @@
 
 package org.pianojockl.photoz.ui.storage
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,6 +28,7 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,12 +69,14 @@ fun StorageScreen(
     offlineFolders: List<OfflineFolderEntity>,
     shareLabels: Map<String, String>,
     covers: Map<String, FolderCoverEntity>,
+    thumbnailLimitMb: Int,
     working: Boolean,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onClearThumbnails: () -> Unit,
     onClearFullImages: () -> Unit,
     onClearShares: () -> Unit,
+    onThumbnailLimit: (Int) -> Unit,
     onClearExif: () -> Unit,
     onClearOfflineOriginals: () -> Unit,
     onCancelOffline: (OfflineFolderEntity) -> Unit,
@@ -167,6 +172,53 @@ fun StorageScreen(
                     enabled = !working,
                     onDelete = { pending = ClearTarget.SHARES },
                 )
+            }
+
+            item(key = "limit") {
+                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text(
+                        text = stringResource(R.string.storage_limit_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.storage_limit_label),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        listOf(0, 512, 1024, 2048, 4096).forEach { option ->
+                            FilterChip(
+                                selected = thumbnailLimitMb == option,
+                                onClick = { onThumbnailLimit(option) },
+                                label = {
+                                    Text(
+                                        when {
+                                            option == 0 -> stringResource(R.string.storage_limit_unlimited)
+                                            option >= 1024 -> stringResource(
+                                                R.string.storage_limit_gb,
+                                                option / 1024,
+                                            )
+                                            else -> stringResource(R.string.storage_limit_mb, option)
+                                        },
+                                    )
+                                },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = stringResource(R.string.storage_limit_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
             item(key = "exif") {
@@ -409,8 +461,14 @@ private fun OfflineRow(
         folder.state == OfflineState.FAILED -> stringResource(R.string.folder_offline_failed)
         else -> null
     }
+    val recursiveLabel = if (folder.recursive) {
+        stringResource(R.string.offline_recursive_note)
+    } else {
+        null
+    }
     val detail = listOfNotNull(
         modeLabel,
+        recursiveLabel,
         status,
         shareLabel.takeIf { it.isNotBlank() },
     ).joinToString(" · ")
@@ -496,12 +554,14 @@ private fun StorageScreenPreview() {
             ),
             shareLabels = mapOf("1" to "Pictures"),
             covers = emptyMap(),
+            thumbnailLimitMb = 0,
             working = false,
             onBack = {},
             onRefresh = {},
             onClearThumbnails = {},
             onClearFullImages = {},
             onClearShares = {},
+            onThumbnailLimit = {},
             onClearExif = {},
             onClearOfflineOriginals = {},
             onCancelOffline = {},

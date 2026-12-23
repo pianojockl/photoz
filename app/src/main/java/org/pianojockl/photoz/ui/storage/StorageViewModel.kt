@@ -24,6 +24,12 @@ class StorageViewModel(private val container: AppContainer) : ViewModel() {
     private val _working = MutableStateFlow(false)
     val working: StateFlow<Boolean> = _working.asStateFlow()
 
+    val thumbnailLimitMb: StateFlow<Int> = container.settings.thumbnailLimitMb.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = 0,
+    )
+
     val offlineFolders: StateFlow<List<OfflineFolderEntity>> =
         container.workspaces.observeOfflineAll()
             .map { folders -> folders.filter { it.state != OfflineState.CANCELLED } }
@@ -84,6 +90,16 @@ class StorageViewModel(private val container: AppContainer) : ViewModel() {
         originals.forEach { container.cancelOffline(it.shareId, it.path) }
         container.cache.clearOfflineOriginals()
         originals.forEach { container.workspaces.deleteOffline(it.shareId, it.path) }
+    }
+
+    fun setThumbnailLimit(limitMb: Int) {
+        viewModelScope.launch {
+            container.settings.setThumbnailLimitMb(limitMb)
+            if (limitMb > 0) {
+                container.cache.trimThumbnails(limitMb * 1024L * 1024L)
+            }
+            _usage.value = container.cache.usage()
+        }
     }
 
     fun cancelOffline(folder: OfflineFolderEntity) {

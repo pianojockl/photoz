@@ -40,6 +40,8 @@ Sift is built around a thumbnail cache:
 - [x] Filters: all photos, keepers, rejects; in-folder filename + EXIF search (lens/ISO/date)
 - [x] Compare upgrades: linked/independent pan, EXIF chips, A/B blink mode
 - [x] Folder summary and offline download cancel in Storage
+- [x] Recursive offline downloads (optional subfolders), update/repair offline copy, offline subfolder browsing
+- [x] Automatic thumbnail cache limit with oldest-first cleanup (Settings backup includes it)
 
 ## Roadmap
 
@@ -53,8 +55,8 @@ an APK on the [releases page](https://github.com/pianojockl/photoz/releases);
 open it on the phone and install, or:
 
 ```sh
-gh release download v0.20.0 --pattern '*.apk'
-adb install -r photoz-0.20.0-debug.apk
+gh release download v0.21.0 --pattern '*.apk'
+adb install -r photoz-0.21.0-debug.apk
 ```
 
 Untagged builds are also available as the `photoz-debug` workflow artifact.

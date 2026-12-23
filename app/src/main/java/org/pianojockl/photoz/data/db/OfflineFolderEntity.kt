@@ -16,4 +16,5 @@ data class OfflineFolderEntity(
     val bytes: Long = 0L,
     val error: String? = null,
     val updatedAt: Long = 0L,
+    val recursive: Boolean = false,
 )

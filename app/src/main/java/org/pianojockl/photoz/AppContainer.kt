@@ -11,6 +11,7 @@ import androidx.work.workDataOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.pianojockl.photoz.data.backup.ConfigBackup
 import org.pianojockl.photoz.data.db.PhotozDatabase
@@ -53,6 +54,7 @@ class AppContainer(context: Context) {
             PhotozDatabase.MIGRATION_3_4,
             PhotozDatabase.MIGRATION_4_5,
             PhotozDatabase.MIGRATION_5_6,
+            PhotozDatabase.MIGRATION_6_7,
         )
         .build()
 
@@ -65,7 +67,13 @@ class AppContainer(context: Context) {
     val backup = ConfigBackup(appContext, settings, photos, covers)
 
     init {
-        scope.launch { shares.cleanup() }
+        scope.launch {
+            shares.cleanup()
+            runCatching {
+                val limitMb = settings.thumbnailLimitMb.first()
+                if (limitMb > 0) cache.trimThumbnails(limitMb * 1024L * 1024L)
+            }
+        }
     }
 
     fun thumbnails(shareId: String, connection: SmbConnection): ThumbnailLoader =
@@ -77,13 +85,19 @@ class AppContainer(context: Context) {
     fun exif(shareId: String, connection: SmbConnection): ExifLoader =
         ExifLoader(smbClients, offlineFiles, shareId, connection)
 
-    fun enqueueOffline(shareId: String, path: String, mode: OfflineMode) {
+    fun enqueueOffline(
+        shareId: String,
+        path: String,
+        mode: OfflineMode,
+        recursive: Boolean = false,
+    ) {
         val request = OneTimeWorkRequestBuilder<OfflineFolderWorker>()
             .setInputData(
                 workDataOf(
                     ARG_SHARE_ID to shareId,
                     ARG_PATH to path,
                     ARG_MODE to mode.name,
+                    ARG_RECURSIVE to recursive,
                 ),
             )
             .setConstraints(

@@ -61,6 +61,7 @@ class WorkspaceStore(
         done: Int = 0,
         bytes: Long = 0L,
         error: String? = null,
+        recursive: Boolean = false,
     ) {
         offlineFolders.upsert(
             OfflineFolderEntity(
@@ -73,9 +74,31 @@ class WorkspaceStore(
                 bytes = bytes,
                 error = error,
                 updatedAt = System.currentTimeMillis(),
+                recursive = recursive,
             ),
         )
     }
+
+    /** Deepest completed offline folder that covers [folder] (itself or a recursive ancestor). */
+    suspend fun coveringOffline(shareId: String, folder: String): OfflineFolderEntity? =
+        offlineFolders.findAll()
+            .filter { it.shareId == shareId && it.state == OfflineState.DONE }
+            .filter { it.path == folder || (it.recursive && isUnder(folder, it.path)) }
+            .maxByOrNull { it.path.length }
+
+    private fun isUnder(folder: String, parent: String): Boolean {
+        if (parent == "/") return folder.startsWith("/") && folder != "/"
+        val prefix = parent.trimEnd('/') + "/"
+        return folder.startsWith(prefix)
+    }
+
+    suspend fun deleteOffline(shareId: String, path: String) {
+        offlineFolders.delete(shareId, path)
+        offlineEntries.clearFolderTree(shareId, path, treePrefix(path))
+    }
+
+    private fun treePrefix(folder: String): String =
+        if (folder == "/") "/%" else folder.trimEnd('/') + "/%"
 
     suspend fun markCancelled(shareId: String, path: String) {
         val current = offlineFolders.find(shareId, path) ?: return
@@ -84,12 +107,9 @@ class WorkspaceStore(
         )
     }
 
-    suspend fun deleteOffline(shareId: String, path: String) {
-        offlineFolders.delete(shareId, path)
-        offlineEntries.clearFolder(shareId, path)
-    }
 
-    /** Replaces the offline photo manifest for one folder. */
+
+    /** Replaces the offline manifest for one folder (photos and subfolders). */
     suspend fun replaceOfflineEntries(shareId: String, folder: String, entries: List<SmbEntry>) {
         offlineEntries.clearFolder(shareId, folder)
         if (entries.isNotEmpty()) {
@@ -102,19 +122,20 @@ class WorkspaceStore(
                         name = it.name,
                         sizeBytes = it.sizeBytes,
                         modifiedAt = it.modifiedAt,
+                        isDirectory = it.isDirectory,
                     )
                 },
             )
         }
     }
 
-    /** Photos stored in the offline manifest for a folder. */
+    /** Entries stored in the offline manifest for a folder. */
     suspend fun offlineEntries(shareId: String, folder: String): List<SmbEntry> =
         offlineEntries.findFolder(shareId, folder).map {
             SmbEntry(
                 path = SmbPath.parse(it.path),
                 name = it.name,
-                isDirectory = false,
+                isDirectory = it.isDirectory,
                 sizeBytes = it.sizeBytes,
                 modifiedAt = it.modifiedAt,
             )
