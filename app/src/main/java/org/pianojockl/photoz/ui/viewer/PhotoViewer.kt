@@ -5,8 +5,12 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.widget.Toast
-import androidx.compose.animation.core.animate
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -65,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -121,6 +126,7 @@ fun PhotoViewer(
     )
     var zoomed by remember { mutableStateOf(false) }
     var chromeVisible by remember { mutableStateOf(true) }
+    var filmstripVisible by remember(photos) { mutableStateOf(photos.size > 2) }
     var sharing by remember { mutableStateOf(false) }
     var infoEntry by remember { mutableStateOf<SmbEntry?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -165,80 +171,25 @@ fun PhotoViewer(
     val currentEntry = photos.getOrNull(pagerState.currentPage)
     val review = currentEntry?.let { reviews[it.path.value] } ?: PhotoState()
 
-    Surface(modifier = modifier.fillMaxSize(), color = Color.Black) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            if (chromeVisible) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onClose) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = stringResource(R.string.action_close),
-                            tint = Color.White,
-                        )
-                    }
-                    Text(
-                        text = currentEntry?.name.orEmpty(),
-                        color = Color.White,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = "${pagerState.currentPage + 1} / ${photos.size}",
-                        color = Color.White.copy(alpha = 0.7f),
-                        style = MaterialTheme.typography.labelLarge,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
-                    Box {
-                        IconButton(onClick = { menuOpen = true }) {
-                            Icon(
-                                imageVector = Icons.Default.MoreVert,
-                                contentDescription = stringResource(R.string.viewer_more),
-                                tint = Color.White,
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = menuOpen,
-                            onDismissRequest = { menuOpen = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.cover_set_action)) },
-                                onClick = {
-                                    menuOpen = false
-                                    currentEntry?.let { entry ->
-                                        onSetCover(entry)
-                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        Toast.makeText(
-                                            context,
-                                            R.string.cover_set,
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
-                                    }
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.cover_clear_action)) },
-                                onClick = {
-                                    menuOpen = false
-                                    currentEntry?.let { onClearCover(it) }
-                                },
-                            )
-                        }
-                    }
-                }
-                ExifStrip(entry = currentEntry, exif = currentEntry?.let { exif[it.path.value] })
-            }
+    val entrance = remember { Animatable(0.94f) }
+    LaunchedEffect(Unit) {
+        entrance.animateTo(1f, tween(220))
+    }
 
+    Surface(
+        modifier = modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                scaleX = entrance.value
+                scaleY = entrance.value
+                alpha = ((entrance.value - 0.94f) / 0.06f).coerceIn(0f, 1f)
+            },
+        color = Color.Black,
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxSize(),
                 userScrollEnabled = !zoomed,
             ) { page ->
                 ViewerPage(
@@ -250,33 +201,138 @@ fun PhotoViewer(
                 )
             }
 
-            if (chromeVisible) {
-                ViewerFilmstrip(
-                    photos = photos,
-                    currentPage = pagerState.currentPage,
-                    loadThumbnail = loadThumbnail,
-                    onSelect = { page ->
-                        scope.launch { pagerState.animateScrollToPage(page) }
-                    },
-                )
-                ViewerActions(
-                    review = review,
-                    sharing = sharing,
-                    onKeeper = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        currentEntry?.let {
-                            onRate(it, if (review.rating == Rating.KEEPER) Rating.NONE else Rating.KEEPER)
+            AnimatedVisibility(
+                visible = chromeVisible,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(180)),
+                modifier = Modifier.align(Alignment.TopStart),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Black.copy(alpha = 0.65f), Color.Transparent),
+                            ),
+                        )
+                        .statusBarsPadding(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = onClose) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = stringResource(R.string.action_close),
+                                tint = Color.White,
+                            )
                         }
-                    },
-                    onReject = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        currentEntry?.let {
-                            onRate(it, if (review.rating == Rating.REJECT) Rating.NONE else Rating.REJECT)
+                        Text(
+                            text = currentEntry?.name.orEmpty(),
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "${pagerState.currentPage + 1} / ${photos.size}",
+                            color = Color.White.copy(alpha = 0.75f),
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier
+                                .clickable(enabled = photos.size > 1) {
+                                    filmstripVisible = !filmstripVisible
+                                }
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                        )
+                        Box {
+                            IconButton(onClick = { menuOpen = true }) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = stringResource(R.string.viewer_more),
+                                    tint = Color.White,
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = menuOpen,
+                                onDismissRequest = { menuOpen = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.cover_set_action)) },
+                                    onClick = {
+                                        menuOpen = false
+                                        currentEntry?.let { entry ->
+                                            onSetCover(entry)
+                                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            Toast.makeText(
+                                                context,
+                                                R.string.cover_set,
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.cover_clear_action)) },
+                                    onClick = {
+                                        menuOpen = false
+                                        currentEntry?.let { onClearCover(it) }
+                                    },
+                                )
+                            }
                         }
-                    },
-                    onInfo = { infoEntry = currentEntry },
-                    onShare = { currentEntry?.let { share(it) } },
-                )
+                    }
+                    ExifStrip(entry = currentEntry, exif = currentEntry?.let { exif[it.path.value] })
+                }
+            }
+
+            AnimatedVisibility(
+                visible = chromeVisible,
+                enter = fadeIn(tween(180)),
+                exit = fadeOut(tween(180)),
+                modifier = Modifier.align(Alignment.BottomCenter),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)),
+                            ),
+                        ),
+                ) {
+                    if (filmstripVisible && photos.size > 1) {
+                        ViewerFilmstrip(
+                            photos = photos,
+                            currentPage = pagerState.currentPage,
+                            loadThumbnail = loadThumbnail,
+                            onSelect = { page ->
+                                scope.launch { pagerState.animateScrollToPage(page) }
+                            },
+                        )
+                    }
+                    ViewerActions(
+                        review = review,
+                        sharing = sharing,
+                        onKeeper = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentEntry?.let {
+                                onRate(it, if (review.rating == Rating.KEEPER) Rating.NONE else Rating.KEEPER)
+                            }
+                        },
+                        onReject = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            currentEntry?.let {
+                                onRate(it, if (review.rating == Rating.REJECT) Rating.NONE else Rating.REJECT)
+                            }
+                        },
+                        onInfo = { infoEntry = currentEntry },
+                        onShare = { currentEntry?.let { share(it) } },
+                    )
+                }
             }
         }
     }
@@ -527,6 +583,21 @@ private fun ViewerPage(
                     strokeWidth = 2.dp,
                 )
             }
+        }
+        if (fullImageFailed && preview != null) {
+            Text(
+                text = stringResource(R.string.viewer_offline_preview),
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 12.dp)
+                    .background(
+                        Color.Black.copy(alpha = 0.6f),
+                        RoundedCornerShape(8.dp),
+                    )
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            )
         }
     }
 }

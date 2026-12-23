@@ -248,7 +248,7 @@
     <string name="home_chip_offline_downloading">Offline download %1$d / %2$d</string>
     <string name="home_chip_offline_failed">Offline download failed</string>
     <string name="home_shares_offline_count">%1$d offline</string>
-    <string name="home_continue">Continue</string>
+    <string name="home_continue">Continue reviewing</string>
 
     <string name="cover_set">Folder cover updated</string>
     <string name="cover_set_action">Set as folder cover</string>
@@ -277,6 +277,7 @@
     <string name="organize_sheet_title">View &amp; organize</string>
     <string name="viewer_more">More</string>
     <string name="viewer_info_short">Info</string>
+    <string name="viewer_offline_preview">Offline preview · cached preview only</string>
     <string name="settings_backup">Backup &amp; restore</string>
     <string name="settings_backup_export">Export backup</string>
     <string name="settings_backup_export_desc">Save settings, shares, ratings and folder covers as a JSON file</string>

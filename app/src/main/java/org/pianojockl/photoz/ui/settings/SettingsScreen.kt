@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
@@ -197,7 +198,7 @@ fun SettingsScreen(
                 SectionHeader(stringResource(R.string.storage_title))
                 ListItem(
                     leadingContent = {
-                        Icon(Icons.Default.Download, contentDescription = null)
+                        Icon(Icons.Default.Storage, contentDescription = null)
                     },
                     supportingContent = {
                         Text(stringResource(R.string.settings_storage_desc))

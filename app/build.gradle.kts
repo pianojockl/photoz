@@ -17,8 +17,8 @@ android {
         applicationId = "org.pianojockl.photoz"
         minSdk = 33
         targetSdk = 37
-        versionCode = 23
-        versionName = "0.18.1"
+        versionCode = 24
+        versionName = "0.19.0"
     }
 
     buildTypes {
@@ -52,6 +52,7 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
 
     implementation(platform(libs.compose.bom))
+    implementation("androidx.compose.animation:animation")
     implementation(libs.compose.ui)
     implementation(libs.compose.ui.graphics)
     implementation(libs.compose.ui.tooling.preview)

@@ -8,7 +8,12 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -153,6 +158,8 @@ import org.pianojockl.photoz.data.settings.ThumbnailShape
 import org.pianojockl.photoz.data.smb.SmbEntry
 import org.pianojockl.photoz.data.smb.SmbPath
 import org.pianojockl.photoz.ui.components.FolderCover
+import org.pianojockl.photoz.ui.components.OfflineStatusChip
+import org.pianojockl.photoz.ui.components.StatusChip
 import org.pianojockl.photoz.ui.formatDate
 import org.pianojockl.photoz.ui.formatSize
 import org.pianojockl.photoz.ui.viewer.PhotoCompare
@@ -1631,7 +1638,6 @@ private fun FolderRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
-    val detail = offlineSummary(offline)
     ListItem(
         colors = ListItemDefaults.colors(
             containerColor = if (selected) {
@@ -1642,23 +1648,38 @@ private fun FolderRow(
         ),
         supportingContent = {
             val date = formatDate(folder.modifiedAt)
-            val parts = buildList {
-                if (archived) add(stringResource(R.string.folder_archived))
-                add(
-                    if (date.isEmpty()) {
+            val hasChips = archived ||
+                (offline != null && offline.state != OfflineState.CANCELLED) ||
+                (offline == null && indexed)
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (hasChips) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (archived) {
+                            StatusChip(
+                                text = stringResource(R.string.folder_archived),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        OfflineStatusChip(offline)
+                        if (offline == null && indexed) {
+                            StatusChip(text = stringResource(R.string.folder_indexed))
+                        }
+                    }
+                }
+                Text(
+                    text = if (date.isEmpty()) {
                         stringResource(R.string.browser_folder)
                     } else {
                         "${stringResource(R.string.browser_folder)} · $date"
                     },
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                detail?.let { add(it) }
-                if (offline == null && indexed) add(stringResource(R.string.folder_indexed))
             }
-            Text(
-                text = parts.joinToString(" · "),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
         },
         leadingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1898,8 +1919,33 @@ private fun BoxScope.RatingBadge(icon: ImageVector, tint: Color) {
 
 @Composable
 private fun LoadingState() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator()
+    val transition = rememberInfiniteTransition(label = "skeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 0.75f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 750),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "skeletonAlpha",
+    )
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(3),
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        userScrollEnabled = false,
+    ) {
+        gridItems(18) { _ ->
+            Box(
+                modifier = Modifier
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .graphicsLayer { this.alpha = alpha }
+                    .background(MaterialTheme.colorScheme.surfaceVariant),
+            )
+        }
     }
 }
 

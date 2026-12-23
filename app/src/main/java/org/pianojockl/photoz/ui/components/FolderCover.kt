@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.pianojockl.photoz.data.db.FolderCoverEntity
 import org.pianojockl.photoz.data.media.ThumbnailLoader
@@ -35,6 +36,7 @@ fun FolderCover(
     cover: FolderCoverEntity?,
     modifier: Modifier = Modifier,
     iconicTint: Color = MaterialTheme.colorScheme.primary,
+    iconSize: Dp = 24.dp,
 ) {
     val context = LocalContext.current
     val bitmap by produceState<Bitmap?>(
@@ -68,7 +70,7 @@ fun FolderCover(
                 imageVector = Icons.Default.Folder,
                 contentDescription = null,
                 tint = iconicTint,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(iconSize),
             )
         }
     }

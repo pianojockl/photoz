@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,13 +18,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
@@ -58,13 +57,15 @@ import org.pianojockl.photoz.R
 import org.pianojockl.photoz.data.db.FolderCoverEntity
 import org.pianojockl.photoz.data.db.OfflineFolderEntity
 import org.pianojockl.photoz.data.db.WorkspaceEntity
-import org.pianojockl.photoz.data.offline.OfflineMode
 import org.pianojockl.photoz.data.offline.OfflineState
 import org.pianojockl.photoz.data.settings.RecentFolder
 import org.pianojockl.photoz.data.settings.ShareProfile
 import org.pianojockl.photoz.data.smb.SmbConnection
+import org.pianojockl.photoz.ui.components.FolderCard
 import org.pianojockl.photoz.ui.components.FolderCover
-import org.pianojockl.photoz.ui.formatSize
+import org.pianojockl.photoz.ui.components.OfflineStatusChip
+import org.pianojockl.photoz.ui.components.StatusChip
+import org.pianojockl.photoz.ui.formatDate
 import org.pianojockl.photoz.ui.theme.SiftTheme
 
 @Composable
@@ -99,13 +100,17 @@ fun SharesScreen(
     }
     val offlineShelf = remember(offline, profilesById) {
         offline.values
-            .filter { it.state == OfflineState.DONE && profilesById.containsKey(it.shareId) }
+            .filter { it.state != OfflineState.CANCELLED && profilesById.containsKey(it.shareId) }
             .sortedWith(
-                compareBy<OfflineFolderEntity> {
-                    profilesById[it.shareId]?.displayLabel.orEmpty().lowercase()
-                }.thenBy { it.path.lowercase() },
+                compareBy(
+                    { if (it.state == OfflineState.DONE) 0 else 1 },
+                    { profilesById[it.shareId]?.displayLabel.orEmpty().lowercase() },
+                    { it.path.lowercase() },
+                ),
             )
     }
+    val continueFolder = visibleRecent.firstOrNull()
+    val moreRecent = visibleRecent.drop(1)
 
     Scaffold(
         modifier = modifier,
@@ -150,7 +155,72 @@ fun SharesScreen(
                     .padding(innerPadding),
                 contentPadding = PaddingValues(bottom = 96.dp),
             ) {
-                if (visibleRecent.isNotEmpty()) {
+                continueFolder?.let { folder ->
+                    item(key = "continue-header") {
+                        SectionHeader(stringResource(R.string.home_continue))
+                    }
+                    item(key = "continue-card") {
+                        val shareLabel = profilesById[folder.shareId]?.displayLabel.orEmpty()
+                        val offlineRecord = offline["${folder.shareId}|${folder.path}"]
+                        FolderCard(
+                            title = folder.label.ifBlank { folder.path },
+                            subtitle = listOfNotNull(
+                                shareLabel.takeIf { it.isNotBlank() },
+                                formatDate(folder.openedAt).takeIf { it.isNotBlank() },
+                            ).joinToString(" · "),
+                            cover = covers["${folder.shareId}|${folder.path}"],
+                            coverHeight = 148.dp,
+                            coverIconSize = 40.dp,
+                            badge = if (offlineRecord != null) {
+                                { OfflineStatusChip(offlineRecord) }
+                            } else {
+                                null
+                            },
+                            onClick = { onOpenRecent(folder) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
+                if (offlineShelf.isNotEmpty()) {
+                    item(key = "offline-shelf-header") {
+                        SectionHeader(stringResource(R.string.home_offline_shelf))
+                    }
+                    item(key = "offline-shelf-row") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            items(
+                                items = offlineShelf,
+                                key = { "${it.shareId}|${it.path}" },
+                            ) { folder ->
+                                val shareLabel = profilesById[folder.shareId]?.displayLabel.orEmpty()
+                                val title = folder.path.trimEnd('/').substringAfterLast('/')
+                                    .ifEmpty { shareLabel.ifBlank { "/" } }
+                                FolderCard(
+                                    title = title,
+                                    subtitle = folder.path.trimEnd('/').substringAfterLast('/').let { name ->
+                                        if (name.isBlank()) shareLabel else folder.path
+                                    },
+                                    cover = covers["${folder.shareId}|${folder.path}"],
+                                    coverHeight = 96.dp,
+                                    badge = { OfflineStatusChip(folder) },
+                                    onClick = if (folder.state == OfflineState.DONE) {
+                                        { onOpenOffline(folder) }
+                                    } else {
+                                        null
+                                    },
+                                    modifier = Modifier.width(156.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (moreRecent.isNotEmpty()) {
                     item(key = "recent-header") {
                         SectionHeader(stringResource(R.string.home_recent))
                     }
@@ -160,31 +230,26 @@ fun SharesScreen(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             items(
-                                items = visibleRecent,
+                                items = moreRecent,
                                 key = { "${it.shareId}|${it.path}" },
                             ) { folder ->
-                                RecentCard(
-                                    recent = folder,
-                                    shareLabel = profilesById[folder.shareId]?.displayLabel.orEmpty(),
+                                val shareLabel = profilesById[folder.shareId]?.displayLabel.orEmpty()
+                                val offlineRecord = offline["${folder.shareId}|${folder.path}"]
+                                FolderCard(
+                                    title = folder.label.ifBlank { folder.path },
+                                    subtitle = shareLabel,
                                     cover = covers["${folder.shareId}|${folder.path}"],
+                                    coverHeight = 96.dp,
+                                    badge = if (offlineRecord != null) {
+                                        { OfflineStatusChip(offlineRecord) }
+                                    } else {
+                                        null
+                                    },
                                     onClick = { onOpenRecent(folder) },
+                                    modifier = Modifier.width(156.dp),
                                 )
                             }
                         }
-                    }
-                }
-
-                if (offlineShelf.isNotEmpty()) {
-                    item(key = "offline-shelf-header") {
-                        SectionHeader(stringResource(R.string.home_offline_shelf))
-                    }
-                    items(offlineShelf, key = { "o:${it.shareId}:${it.path}" }) { folder ->
-                        OfflineShelfRow(
-                            folder = folder,
-                            shareLabel = profilesById[folder.shareId]?.displayLabel.orEmpty(),
-                            cover = covers["${folder.shareId}|${folder.path}"],
-                            onClick = { onOpenOffline(folder) },
-                        )
                     }
                 }
 
@@ -256,84 +321,6 @@ private fun SectionHeader(text: String) {
 }
 
 @Composable
-private fun OfflineShelfRow(
-    folder: OfflineFolderEntity,
-    shareLabel: String,
-    cover: FolderCoverEntity?,
-    onClick: () -> Unit,
-) {
-    val title = folder.path.trimEnd('/').substringAfterLast('/').ifEmpty { shareLabel.ifBlank { "/" } }
-    val detail = listOfNotNull(
-        shareLabel.takeIf { it.isNotBlank() },
-        workspaceOfflineSummary(folder),
-    ).joinToString(" · ")
-    ListItem(
-        leadingContent = {
-            FolderCover(cover = cover, modifier = Modifier.size(48.dp))
-        },
-        supportingContent = {
-            Text(
-                text = detail,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
-        trailingContent = {
-            Icon(
-                imageVector = Icons.Default.Download,
-                contentDescription = stringResource(R.string.folder_offline_available),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        },
-        modifier = Modifier.clickable(onClick = onClick),
-    ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun RecentCard(
-    recent: RecentFolder,
-    shareLabel: String,
-    cover: FolderCoverEntity?,
-    onClick: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .width(148.dp)
-            .clickable(onClick = onClick),
-    ) {
-        FolderCover(
-            cover = cover,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(98.dp),
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = recent.label.ifBlank { recent.path },
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (shareLabel.isNotBlank()) {
-            Text(
-                text = shareLabel,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
 private fun WorkspaceRow(
     workspace: WorkspaceEntity,
     shareLabel: String,
@@ -342,7 +329,6 @@ private fun WorkspaceRow(
     onOpen: () -> Unit,
     onUnpin: () -> Unit,
 ) {
-    val offlineText = workspaceOfflineSummary(offline)
     val lastSegment = workspace.path.trimEnd('/').substringAfterLast('/')
     val location = when {
         shareLabel.isBlank() -> workspace.path
@@ -354,11 +340,16 @@ private fun WorkspaceRow(
             FolderCover(cover = cover, modifier = Modifier.size(48.dp))
         },
         supportingContent = {
-            Text(
-                text = listOfNotNull(location, offlineText).joinToString(" · "),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(
+                    text = location,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OfflineStatusChip(offline)
+            }
         },
         trailingContent = {
             IconButton(onClick = onUnpin) {
@@ -380,24 +371,6 @@ private fun WorkspaceRow(
 }
 
 @Composable
-private fun workspaceOfflineSummary(offline: OfflineFolderEntity?): String? {
-    if (offline == null) return null
-    return when (offline.state) {
-        OfflineState.QUEUED, OfflineState.RUNNING ->
-            stringResource(R.string.home_chip_offline_downloading, offline.done, offline.total)
-
-        OfflineState.DONE -> if (offline.mode == OfflineMode.ORIGINALS && offline.bytes > 0) {
-            stringResource(R.string.home_chip_offline_originals, formatSize(offline.bytes))
-        } else {
-            stringResource(R.string.home_chip_offline_previews, offline.done)
-        }
-
-        OfflineState.FAILED -> stringResource(R.string.home_chip_offline_failed)
-        OfflineState.CANCELLED -> null
-    }
-}
-
-@Composable
 private fun ShareRow(
     profile: ShareProfile,
     offlineCount: Int,
@@ -413,18 +386,21 @@ private fun ShareRow(
             FolderCover(cover = cover, modifier = Modifier.size(48.dp))
         },
         supportingContent = {
-            Text(
-                text = listOfNotNull(
-                    profile.connection.displayName,
-                    if (offlineCount > 0) {
-                        stringResource(R.string.shares_offline_count, offlineCount)
-                    } else {
-                        null
-                    },
-                ).joinToString(" · "),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = profile.connection.displayName,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (offlineCount > 0) {
+                    StatusChip(stringResource(R.string.shares_offline_count, offlineCount))
+                }
+            }
         },
         trailingContent = {
             Box {
