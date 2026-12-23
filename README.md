@@ -35,9 +35,14 @@ Sift is built around a thumbnail cache:
 - [x] Catppuccin theming (Latte / Mocha follow-system, Macchiato, Frappé) with selectable accents
 - [x] Folder covers, archive undo, filter chips and bottom-sheet view options
 - [x] Long-press a folder to choose previews, originals or remove its offline copy
-- [x] Archive folders (multi-select or single, sorted below a divider, optionally hidden) and a gallery scrollbar
+- [x] Archive folders (multi-select or single, sorted below a labelled divider, optionally hidden)
 - [x] Storage overview: cache sizes and per-part deletion (thumbnails, full-size, shares, EXIF index)
 - [x] Filters: all photos, keepers, rejects
+
+## Roadmap
+
+Detailed handoff plans for UI polish and future features live in
+[ROADMAP.md](ROADMAP.md).
 
 ## Building
 
