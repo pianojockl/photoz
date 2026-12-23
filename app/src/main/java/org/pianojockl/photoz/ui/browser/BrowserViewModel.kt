@@ -37,6 +37,7 @@ import org.pianojockl.photoz.data.media.ThumbnailLoader
 import org.pianojockl.photoz.data.offline.OfflineMode
 import org.pianojockl.photoz.data.offline.OfflineState
 import org.pianojockl.photoz.data.repo.toExifEntity
+import org.pianojockl.photoz.data.settings.FolderViewPrefs
 import org.pianojockl.photoz.data.settings.GridColumns
 import org.pianojockl.photoz.data.settings.GroupBy
 import org.pianojockl.photoz.data.settings.PhotoFilter
@@ -209,6 +210,12 @@ class BrowserViewModel(
     @Volatile
     private var lastRecordedPath: String? = null
 
+    /** Per-folder view choices override the global defaults when present. */
+    private val currentFolderPrefs: Flow<FolderViewPrefs?> = stack.flatMapLatest { paths ->
+        val key = "$shareId|${paths.last().value}"
+        settings.folderViewPrefs.map { it[key] }
+    }
+
     // Network listings and local state are kept separate so rating, viewing,
     // filtering or indexing never triggers an SMB directory listing.
     private val listing: Flow<BrowserState> = combine(
@@ -216,10 +223,11 @@ class BrowserViewModel(
         settings.sortOrder,
         stack,
         refreshTick,
-    ) { profiles, sortOrder, paths, _ ->
+        currentFolderPrefs,
+    ) { profiles, sortOrder, paths, _, folderPrefs ->
         Request(
             profile = profiles.firstOrNull { it.id == shareId },
-            sortOrder = sortOrder,
+            sortOrder = folderPrefs?.sortOrder ?: sortOrder,
             paths = paths,
         )
     }.flatMapLatest { request ->
@@ -249,15 +257,18 @@ class BrowserViewModel(
         settings.photoFilter,
         settings.gridColumns,
         settings.thumbnailShape,
-        combine(archivedPaths, settings.hideArchivedFolders) { archived, hide -> archived to hide },
-    ) { groupBy, filter, columns, shape, archive ->
+        combine(archivedPaths, settings.hideArchivedFolders, currentFolderPrefs) { archived, hide, folder ->
+            Triple(archived, hide, folder)
+        },
+    ) { groupBy, filter, columns, shape, extra ->
+        val folder = extra.third
         ViewPrefs(
-            groupBy = groupBy,
+            groupBy = folder?.groupBy ?: groupBy,
             filter = filter,
-            columns = columns,
-            thumbnailShape = shape,
-            archived = archive.first,
-            hideArchived = archive.second,
+            columns = folder?.gridColumns ?: columns,
+            thumbnailShape = folder?.thumbnailShape ?: shape,
+            archived = extra.first,
+            hideArchived = extra.second,
         )
     }
 
@@ -356,13 +367,29 @@ class BrowserViewModel(
         }
     }
 
+    private fun rememberFolderView(update: (FolderViewPrefs) -> FolderViewPrefs) {
+        val browser = state.value
+        val current = FolderViewPrefs(
+            sortOrder = browser.sortOrder,
+            groupBy = browser.groupBy,
+            gridColumns = browser.columns,
+            thumbnailShape = browser.thumbnailShape,
+        )
+        val folder = browser.path.value
+        viewModelScope.launch {
+            settings.setFolderViewPrefs(shareId, folder, update(current))
+        }
+    }
+
     fun setColumns(columns: GridColumns) {
+        rememberFolderView { it.copy(gridColumns = columns) }
         viewModelScope.launch {
             settings.setGridColumns(columns)
         }
     }
 
     fun setThumbnailShape(shape: ThumbnailShape) {
+        rememberFolderView { it.copy(thumbnailShape = shape) }
         viewModelScope.launch {
             settings.setThumbnailShape(shape)
         }
@@ -559,6 +586,7 @@ class BrowserViewModel(
     fun setGroupBy(groupBy: GroupBy) {
         clearSelection()
         clearFolderSelection()
+        rememberFolderView { it.copy(groupBy = groupBy) }
         viewModelScope.launch {
             settings.setGroupBy(groupBy)
         }
@@ -685,6 +713,7 @@ class BrowserViewModel(
     fun setSortOrder(order: SortOrder) {
         clearSelection()
         clearFolderSelection()
+        rememberFolderView { it.copy(sortOrder = order) }
         viewModelScope.launch {
             settings.setSortOrder(order)
         }

@@ -2,7 +2,10 @@
 
 package org.pianojockl.photoz.ui.browser
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -310,6 +313,20 @@ fun BrowserScreen(
 
     BackHandler(enabled = compareEntries != null) { compareEntries = null }
 
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+    fun requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            runCatching {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
     ) { uri ->
@@ -494,7 +511,10 @@ fun BrowserScreen(
         OfflineDialog(
             offline = state.offline,
             indexed = state.indexedFolders.contains(state.path.value),
-            onStart = onOfflineStart,
+            onStart = { mode, recursive ->
+                requestNotificationPermission()
+                onOfflineStart(mode, recursive)
+            },
             onCancel = onOfflineCancel,
             onRemove = onOfflineRemove,
             onDismiss = { offlineDialog = false },
@@ -507,6 +527,7 @@ fun BrowserScreen(
             offline = state.offlineFolders[folder.path.value],
             indexed = state.indexedFolders.contains(folder.path.value),
             onStart = { mode, recursive ->
+                requestNotificationPermission()
                 onOfflineStartFor(folder.path.value, mode, recursive)
                 offlineFolder = null
             },

@@ -19,6 +19,14 @@ import org.pianojockl.photoz.data.smb.SmbConnection
 
 private val Context.settingsDataStore by preferencesDataStore(name = "photoz.settings")
 
+/** Per-folder view choices remembered when returning to a folder. */
+data class FolderViewPrefs(
+    val sortOrder: SortOrder = SortOrder.NAME_ASC,
+    val groupBy: GroupBy = GroupBy.NONE,
+    val gridColumns: GridColumns = GridColumns.AUTO,
+    val thumbnailShape: ThumbnailShape = ThumbnailShape.SQUARE,
+)
+
 /** Portable user preferences included in config backups. */
 data class BackupPrefs(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
@@ -32,6 +40,7 @@ data class BackupPrefs(
     val archivedFolders: Set<String> = emptySet(),
     val recentFolders: List<RecentFolder> = emptyList(),
     val thumbnailLimitMb: Int = 0,
+    val folderViewPrefs: Map<String, FolderViewPrefs> = emptyMap(),
 )
 
 /** A folder opened recently, shown on the home screen. */
@@ -80,6 +89,10 @@ class SettingsRepository(context: Context) {
 
     val thumbnailLimitMb: Flow<Int> = store.data.map { prefs ->
         prefs[KEY_THUMBNAIL_LIMIT_MB] ?: 0
+    }
+
+    val folderViewPrefs: Flow<Map<String, FolderViewPrefs>> = store.data.map { prefs ->
+        decodeFolderViews(prefs[KEY_FOLDER_VIEWS])
     }
 
     val themeMode: Flow<AppThemeMode> = store.data.map { prefs ->
@@ -211,6 +224,7 @@ class SettingsRepository(context: Context) {
             archivedFolders = prefs[KEY_ARCHIVED_FOLDERS] ?: emptySet(),
             recentFolders = decodeRecent(prefs[KEY_RECENT_FOLDERS]),
             thumbnailLimitMb = prefs[KEY_THUMBNAIL_LIMIT_MB] ?: 0,
+            folderViewPrefs = decodeFolderViews(prefs[KEY_FOLDER_VIEWS]),
         )
     }
 
@@ -228,7 +242,56 @@ class SettingsRepository(context: Context) {
             data[KEY_ARCHIVED_FOLDERS] = prefs.archivedFolders
             data[KEY_RECENT_FOLDERS] = encodedRecent
             data[KEY_THUMBNAIL_LIMIT_MB] = prefs.thumbnailLimitMb
+            data[KEY_FOLDER_VIEWS] = encodeFolderViews(prefs.folderViewPrefs)
         }
+    }
+
+    suspend fun setFolderViewPrefs(shareId: String, folder: String, prefs: FolderViewPrefs) {
+        writeMutex.withLock {
+            val current = decodeFolderViews(store.data.first()[KEY_FOLDER_VIEWS]).toMutableMap()
+            current["$shareId|$folder"] = prefs
+            val encoded = encodeFolderViews(current)
+            store.edit { data ->
+                data[KEY_FOLDER_VIEWS] = encoded
+            }
+        }
+    }
+
+    private fun encodeFolderViews(views: Map<String, FolderViewPrefs>): String = JSONObject().apply {
+        views.forEach { (key, value) ->
+            put(
+                key,
+                JSONObject().apply {
+                    put("sortOrder", value.sortOrder.name)
+                    put("groupBy", value.groupBy.name)
+                    put("gridColumns", value.gridColumns.name)
+                    put("thumbnailShape", value.thumbnailShape.name)
+                },
+            )
+        }
+    }.toString()
+
+    private fun decodeFolderViews(json: String?): Map<String, FolderViewPrefs> {
+        if (json.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val root = JSONObject(json)
+            buildMap {
+                val keys = root.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val obj = root.optJSONObject(key) ?: continue
+                    put(
+                        key,
+                        FolderViewPrefs(
+                            sortOrder = SortOrder.fromStorage(obj.optString("sortOrder")),
+                            groupBy = GroupBy.fromStorage(obj.optString("groupBy")),
+                            gridColumns = GridColumns.fromStorage(obj.optString("gridColumns")),
+                            thumbnailShape = ThumbnailShape.fromStorage(obj.optString("thumbnailShape")),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyMap())
     }
 
     suspend fun setThumbnailLimitMb(limitMb: Int) {
@@ -378,6 +441,7 @@ class SettingsRepository(context: Context) {
         val KEY_ACCENT = stringPreferencesKey("accent")
         val KEY_RECENT_FOLDERS = stringPreferencesKey("recentFolders")
         val KEY_THUMBNAIL_LIMIT_MB = intPreferencesKey("thumbnailLimitMb")
+        val KEY_FOLDER_VIEWS = stringPreferencesKey("folderViewPrefs")
 
         val KEY_LEGACY_HOST = stringPreferencesKey("host")
         val KEY_LEGACY_SHARE = stringPreferencesKey("share")

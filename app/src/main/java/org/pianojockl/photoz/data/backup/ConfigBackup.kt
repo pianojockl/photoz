@@ -2,6 +2,7 @@ package org.pianojockl.photoz.data.backup
 
 import android.content.Context
 import android.net.Uri
+import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -15,6 +16,7 @@ import org.pianojockl.photoz.data.repo.RatingRecord
 import org.pianojockl.photoz.data.settings.AppAccent
 import org.pianojockl.photoz.data.settings.AppThemeMode
 import org.pianojockl.photoz.data.settings.BackupPrefs
+import org.pianojockl.photoz.data.settings.FolderViewPrefs
 import org.pianojockl.photoz.data.settings.GridColumns
 import org.pianojockl.photoz.data.settings.GroupBy
 import org.pianojockl.photoz.data.settings.PhotoFilter
@@ -24,12 +26,32 @@ import org.pianojockl.photoz.data.settings.ShareProfile
 import org.pianojockl.photoz.data.settings.SortOrder
 import org.pianojockl.photoz.data.settings.ThumbnailShape
 import org.pianojockl.photoz.data.smb.SmbConnection
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+import javax.crypto.spec.SecretKeySpec
+
+/** Thrown when a backup uses encrypted share passwords but none/wrong passphrase was given. */
+class BackupPassphraseException(message: String) : Exception(message)
+
+/** Summary shown before restoring a backup. */
+data class BackupInfo(
+    val version: Int,
+    val exportedAt: Long,
+    val profiles: Int,
+    val ratings: Int,
+    val covers: Int,
+    val hasEncryptedPasswords: Boolean,
+)
 
 /**
  * Exports and restores user configuration as a JSON file through SAF:
- * appearance/preferences, share profiles (without passwords), ratings,
- * folder covers and recent folders. Offline files and cached previews are
- * not part of the backup.
+ * appearance/preferences, per-folder view memory, share profiles (passwords
+ * optionally encrypted with a passphrase), ratings, folder covers and recent
+ * folders. Offline files and cached previews are not part of the backup.
  */
 class ConfigBackup(
     private val context: Context,
@@ -38,16 +60,13 @@ class ConfigBackup(
     private val covers: CoverStore,
 ) {
 
-    suspend fun export(uri: Uri) = withContext(Dispatchers.IO) {
+    suspend fun export(uri: Uri, passphrase: String? = null) = withContext(Dispatchers.IO) {
         val prefs = settings.exportPrefs()
         val profiles = settings.profiles.first()
         val ratings = photos.allRatings()
         val coverList = covers.all()
 
-        val root = JSONObject().apply {
-            put("app", "sift")
-            put("version", 1)
-            put("exportedAt", System.currentTimeMillis())
+        val payload = JSONObject().apply {
             put("prefs", encodePrefs(prefs))
             put("profiles", JSONArray().apply {
                 profiles.forEach { profile ->
@@ -96,33 +115,79 @@ class ConfigBackup(
             })
         }
 
+        if (!passphrase.isNullOrEmpty()) {
+            val credentials = JSONObject()
+            profiles.forEach { profile ->
+                if (!profile.connection.guest && profile.connection.password.isNotEmpty()) {
+                    credentials.put(profile.id, profile.connection.password)
+                }
+            }
+            if (credentials.length() > 0) {
+                val encrypted = encryptCredentials(credentials.toString(), passphrase)
+                payload.put("passwordsEncrypted", true)
+                payload.put("iterations", ITERATIONS)
+                payload.put("salt", encrypted.first)
+                payload.put("credentials", encrypted.second)
+            }
+        }
+
+        val payloadString = payload.toString()
+        val root = JSONObject().apply {
+            put("app", "sift")
+            put("version", 2)
+            put("exportedAt", System.currentTimeMillis())
+            put("checksum", sha256(payloadString))
+            put("payload", payload)
+        }
+
         val resolver = context.contentResolver
         resolver.openOutputStream(uri, "wt")?.use { out ->
             out.write(root.toString(2).toByteArray(Charsets.UTF_8))
         } ?: error("Could not open backup file for writing")
     }
 
-    suspend fun import(uri: Uri) = withContext(Dispatchers.IO) {
-        val text = context.contentResolver.openInputStream(uri)?.use { input ->
-            input.readBytes().decodeToString()
-        } ?: error("Could not open backup file")
+    suspend fun inspect(uri: Uri): BackupInfo = withContext(Dispatchers.IO) {
+        val (root, payload) = readBackup(uri)
+        BackupInfo(
+            version = root.optInt("version", 1),
+            exportedAt = root.optLong("exportedAt", 0L),
+            profiles = payload.optJSONArray("profiles")?.length() ?: 0,
+            ratings = payload.optJSONArray("ratings")?.length() ?: 0,
+            covers = payload.optJSONArray("covers")?.length() ?: 0,
+            hasEncryptedPasswords = payload.optBoolean("passwordsEncrypted", false),
+        )
+    }
 
-        val root = JSONObject(text)
-        require(root.optString("app") == "sift") { "Not a Sift backup file" }
-        require(root.optInt("version", 1) <= 1) { "Unsupported backup version" }
+    suspend fun import(uri: Uri, passphrase: String? = null) = withContext(Dispatchers.IO) {
+        val (_, payload) = readBackup(uri)
 
-        root.optJSONObject("prefs")?.let { settings.importPrefs(decodePrefs(it)) }
+        val credentials: JSONObject? = if (payload.optBoolean("passwordsEncrypted", false)) {
+            val password = passphrase?.takeIf { it.isNotEmpty() }
+                ?: throw BackupPassphraseException("Passphrase required")
+            val salt = Base64.decode(payload.optString("salt"), Base64.NO_WRAP)
+            val cipherBytes = Base64.decode(payload.optString("credentials"), Base64.NO_WRAP)
+            val iterations = payload.optInt("iterations", ITERATIONS)
+            runCatching { JSONObject(decryptCredentials(cipherBytes, salt, iterations, password)) }
+                .getOrElse { throw BackupPassphraseException("Wrong passphrase") }
+        } else {
+            null
+        }
+
+        payload.optJSONObject("prefs")?.let { settings.importPrefs(decodePrefs(it)) }
 
         val existing = settings.profiles.first().associateBy { it.id }
-        root.optJSONArray("profiles")?.let { array ->
+        payload.optJSONArray("profiles")?.let { array ->
             for (index in 0 until array.length()) {
                 val obj = array.optJSONObject(index) ?: continue
                 val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
                 val host = obj.optString("host")
                 val share = obj.optString("share")
                 if (host.isBlank() || share.isBlank()) continue
-                // Passwords are never exported; keep an existing one on the same device.
-                val password = existing[id]?.connection?.password.orEmpty()
+                val password = credentials
+                    ?.takeIf { it.has(id) && !obj.optBoolean("guest", false) }
+                    ?.optString(id)
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: existing[id]?.connection?.password.orEmpty()
                 settings.saveProfile(
                     ShareProfile(
                         id = id,
@@ -141,7 +206,7 @@ class ConfigBackup(
         }
 
         val ratings = mutableListOf<RatingRecord>()
-        root.optJSONArray("ratings")?.let { array ->
+        payload.optJSONArray("ratings")?.let { array ->
             for (index in 0 until array.length()) {
                 val obj = array.optJSONObject(index) ?: continue
                 val shareId = obj.optString("shareId")
@@ -166,7 +231,7 @@ class ConfigBackup(
         photos.restoreRatings(ratings)
 
         val coverEntries = mutableListOf<FolderCoverEntity>()
-        root.optJSONArray("covers")?.let { array ->
+        payload.optJSONArray("covers")?.let { array ->
             for (index in 0 until array.length()) {
                 val obj = array.optJSONObject(index) ?: continue
                 val shareId = obj.optString("shareId")
@@ -187,6 +252,66 @@ class ConfigBackup(
         covers.restore(coverEntries)
     }
 
+    /** Returns (root, payload), supporting v1 files where data lived at root level. */
+    private fun readBackup(uri: Uri): Pair<JSONObject, JSONObject> {
+        val text = context.contentResolver.openInputStream(uri)?.use { input ->
+            input.readBytes().decodeToString()
+        } ?: error("Could not open backup file")
+        val root = JSONObject(text)
+        require(root.optString("app") == "sift") { "Not a Sift backup file" }
+        val version = root.optInt("version", 1)
+        require(version <= 2) { "Unsupported backup version" }
+        val payload = root.optJSONObject("payload")
+        if (payload != null) {
+            val checksum = root.optString("checksum")
+            if (checksum.isNotEmpty() && sha256(payload.toString()) != checksum) {
+                error("Backup checksum mismatch")
+            }
+            return root to payload
+        }
+        return root to root
+    }
+
+    private fun encryptCredentials(plaintext: String, passphrase: String): Pair<String, String> {
+        val random = SecureRandom()
+        val salt = ByteArray(16).also { random.nextBytes(it) }
+        val iv = ByteArray(12).also { random.nextBytes(it) }
+        val key = deriveKey(passphrase, salt, ITERATIONS)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+        val encrypted = cipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
+        return Base64.encodeToString(salt, Base64.NO_WRAP) to
+            Base64.encodeToString(iv + encrypted, Base64.NO_WRAP)
+    }
+
+    private fun decryptCredentials(
+        cipherBytes: ByteArray,
+        salt: ByteArray,
+        iterations: Int,
+        passphrase: String,
+    ): String {
+        require(cipherBytes.size > 12) { "Invalid encrypted payload" }
+        val iv = cipherBytes.copyOfRange(0, 12)
+        val data = cipherBytes.copyOfRange(12, cipherBytes.size)
+        val key = deriveKey(passphrase, salt, iterations)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(128, iv))
+        val decrypted = cipher.doFinal(data)
+        return decrypted.toString(Charsets.UTF_8)
+    }
+
+    private fun deriveKey(passphrase: String, salt: ByteArray, iterations: Int): ByteArray {
+        val spec = PBEKeySpec(passphrase.toCharArray(), salt, iterations, 256)
+        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(spec)
+            .encoded
+    }
+
+    private fun sha256(text: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(text.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
     private fun encodePrefs(prefs: BackupPrefs): JSONObject = JSONObject().apply {
         put("themeMode", prefs.themeMode.name)
         put("accent", prefs.accent.name)
@@ -198,6 +323,19 @@ class ConfigBackup(
         put("hideArchivedFolders", prefs.hideArchivedFolders)
         put("archivedFolders", JSONArray(prefs.archivedFolders.toList()))
         put("thumbnailLimitMb", prefs.thumbnailLimitMb)
+        put("folderViewPrefs", JSONObject().apply {
+            prefs.folderViewPrefs.forEach { (key, value) ->
+                put(
+                    key,
+                    JSONObject().apply {
+                        put("sortOrder", value.sortOrder.name)
+                        put("groupBy", value.groupBy.name)
+                        put("gridColumns", value.gridColumns.name)
+                        put("thumbnailShape", value.thumbnailShape.name)
+                    },
+                )
+            }
+        })
         put("recentFolders", JSONArray().apply {
             prefs.recentFolders.forEach { folder ->
                 put(
@@ -246,6 +384,28 @@ class ConfigBackup(
             archivedFolders = archived,
             recentFolders = recent,
             thumbnailLimitMb = obj.optInt("thumbnailLimitMb", 0),
+            folderViewPrefs = decodeFolderViews(obj.optJSONObject("folderViewPrefs")),
         )
+    }
+
+    private fun decodeFolderViews(obj: JSONObject?): Map<String, FolderViewPrefs> {
+        if (obj == null) return emptyMap()
+        val result = mutableMapOf<String, FolderViewPrefs>()
+        val keys = obj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val item = obj.optJSONObject(key) ?: continue
+            result[key] = FolderViewPrefs(
+                sortOrder = SortOrder.fromStorage(item.optString("sortOrder")),
+                groupBy = GroupBy.fromStorage(item.optString("groupBy")),
+                gridColumns = GridColumns.fromStorage(item.optString("gridColumns")),
+                thumbnailShape = ThumbnailShape.fromStorage(item.optString("thumbnailShape")),
+            )
+        }
+        return result
+    }
+
+    private companion object {
+        const val ITERATIONS = 120_000
     }
 }

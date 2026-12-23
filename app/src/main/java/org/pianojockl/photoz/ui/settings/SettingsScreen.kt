@@ -36,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -52,12 +53,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.pianojockl.photoz.BuildConfig
 import org.pianojockl.photoz.R
 import org.pianojockl.photoz.data.settings.AppAccent
 import org.pianojockl.photoz.data.settings.AppThemeMode
+import org.pianojockl.photoz.ui.formatDate
 import org.pianojockl.photoz.ui.theme.Catppuccin
 import org.pianojockl.photoz.ui.theme.SiftTheme
 import java.text.SimpleDateFormat
@@ -73,20 +76,29 @@ fun SettingsScreen(
     onAccent: (AppAccent) -> Unit,
     onOpenStorage: () -> Unit,
     onOpenArchive: () -> Unit,
-    onExportBackup: (Uri) -> Unit,
-    onImportBackup: (Uri) -> Unit,
+    onExportBackup: (Uri, String?) -> Unit,
+    onPreviewImport: (Uri) -> Unit,
+    importPreview: ImportPreview?,
+    onConfirmImport: (String?) -> Unit,
+    onDismissImport: () -> Unit,
     backupMessage: Int?,
     onBackupMessageShown: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    var pendingImport by remember { mutableStateOf<Uri?>(null) }
+    var exportDialog by remember { mutableStateOf(false) }
+    var exportPassphrase by remember { mutableStateOf("") }
+    var pendingExportPassphrase by remember { mutableStateOf<String?>(null) }
+    var importPassphrase by remember(importPreview?.uri) { mutableStateOf("") }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri -> if (uri != null) onExportBackup(uri) }
+    ) { uri ->
+        if (uri != null) onExportBackup(uri, pendingExportPassphrase)
+        pendingExportPassphrase = null
+    }
     val importLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
-    ) { uri -> if (uri != null) pendingImport = uri }
+    ) { uri -> if (uri != null) onPreviewImport(uri) }
     LaunchedEffect(backupMessage) {
         backupMessage?.let { message ->
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
@@ -94,23 +106,98 @@ fun SettingsScreen(
         }
     }
 
-    pendingImport?.let { uri ->
+    if (exportDialog) {
         AlertDialog(
-            onDismissRequest = { pendingImport = null },
-            title = { Text(stringResource(R.string.settings_backup_restore_title)) },
-            text = { Text(stringResource(R.string.settings_backup_restore_text)) },
+            onDismissRequest = { exportDialog = false },
+            title = { Text(stringResource(R.string.backup_export_dialog_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.backup_export_dialog_text))
+                    OutlinedTextField(
+                        value = exportPassphrase,
+                        onValueChange = { exportPassphrase = it },
+                        label = { Text(stringResource(R.string.backup_passphrase_label)) },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(R.string.backup_passphrase_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        pendingImport = null
-                        onImportBackup(uri)
+                        val passphrase = exportPassphrase.trim().ifEmpty { null }
+                        pendingExportPassphrase = passphrase
+                        exportDialog = false
+                        exportPassphrase = ""
+                        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
+                        exportLauncher.launch("sift-backup-$stamp.json")
                     },
+                ) {
+                    Text(stringResource(R.string.backup_export_action))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { exportDialog = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    importPreview?.let { preview ->
+        val info = preview.info
+        AlertDialog(
+            onDismissRequest = onDismissImport,
+            title = { Text(stringResource(R.string.settings_backup_restore_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(
+                            R.string.backup_restore_summary,
+                            info.version,
+                            formatDate(info.exportedAt).ifBlank { "—" },
+                            info.profiles,
+                            info.ratings,
+                            info.covers,
+                        ),
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_backup_restore_text),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (info.hasEncryptedPasswords) {
+                        Text(stringResource(R.string.backup_passphrase_required))
+                        OutlinedTextField(
+                            value = importPassphrase,
+                            onValueChange = { importPassphrase = it },
+                            label = { Text(stringResource(R.string.backup_passphrase_input_label)) },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onConfirmImport(importPassphrase.ifBlank { null })
+                        importPassphrase = ""
+                    },
+                    enabled = !info.hasEncryptedPasswords || importPassphrase.isNotEmpty(),
                 ) {
                     Text(stringResource(R.string.action_restore))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingImport = null }) {
+                TextButton(onClick = onDismissImport) {
                     Text(stringResource(R.string.action_cancel))
                 }
             },
@@ -227,8 +314,8 @@ fun SettingsScreen(
                     leadingContent = { Icon(Icons.Default.Upload, contentDescription = null) },
                     supportingContent = { Text(stringResource(R.string.settings_backup_export_desc)) },
                     modifier = Modifier.clickable {
-                        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date())
-                        exportLauncher.launch("sift-backup-$stamp.json")
+                        exportPassphrase = ""
+                        exportDialog = true
                     },
                 ) {
                     Text(stringResource(R.string.settings_backup_export))
@@ -320,8 +407,11 @@ private fun SettingsScreenPreview() {
             onAccent = {},
             onOpenStorage = {},
             onOpenArchive = {},
-            onExportBackup = {},
-            onImportBackup = {},
+            onExportBackup = { _, _ -> },
+            onPreviewImport = {},
+            importPreview = null,
+            onConfirmImport = {},
+            onDismissImport = {},
             backupMessage = null,
             onBackupMessageShown = {},
         )

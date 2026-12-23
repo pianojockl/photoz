@@ -5,6 +5,12 @@ import androidx.room.Query
 import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 
+data class RatingCount(
+    val shareId: String,
+    val rating: Rating,
+    val count: Int,
+)
+
 @Dao
 interface PhotoDao {
 
@@ -16,6 +22,18 @@ interface PhotoDao {
 
     @Query("SELECT * FROM photos WHERE shareId = :shareId AND folder = :folder ORDER BY name")
     fun observeFolder(shareId: String, folder: String): Flow<List<PhotoEntity>>
+
+    @Query(
+        "SELECT shareId, rating, COUNT(*) AS count FROM photos " +
+            "WHERE rating != 'NONE' GROUP BY shareId, rating",
+    )
+    fun observeRatingCounts(): Flow<List<RatingCount>>
+
+    @Query(
+        "SELECT * FROM photos WHERE shareId = :shareId AND rating = :rating " +
+            "ORDER BY modifiedAt DESC",
+    )
+    fun observeByRating(shareId: String, rating: Rating): Flow<List<PhotoEntity>>
 
     @Upsert
     suspend fun upsert(photos: List<PhotoEntity>)

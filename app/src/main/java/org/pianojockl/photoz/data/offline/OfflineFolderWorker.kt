@@ -30,6 +30,7 @@ class OfflineFolderWorker(
 
         val container = (applicationContext as PhotozApp).container
         val profile = container.settings.profile(shareId) ?: return Result.failure()
+        OfflineNotifications.notifyProgress(applicationContext, shareId, path, 0, 0)
         val store = container.workspaces
         val smbPath = SmbPath.parse(path)
 
@@ -65,6 +66,7 @@ class OfflineFolderWorker(
                     if (!entry.isPhoto) continue
                     if (isStopped) {
                         store.markCancelled(shareId, path)
+                        OfflineNotifications.cancel(applicationContext, shareId, path)
                         return Result.failure()
                     }
 
@@ -97,6 +99,13 @@ class OfflineFolderWorker(
                             bytes = bytes,
                             recursive = recursive,
                         )
+                        OfflineNotifications.notifyProgress(
+                            applicationContext,
+                            shareId,
+                            path,
+                            done,
+                            total,
+                        )
                     }
                 }
                 store.replaceOfflineEntries(shareId, folderPath.value, entries)
@@ -115,6 +124,7 @@ class OfflineFolderWorker(
                 bytes = bytes,
                 recursive = recursive,
             )
+            OfflineNotifications.notifyDone(applicationContext, shareId, path, recursive)
             return Result.success()
         } catch (e: CancellationException) {
             throw e
@@ -127,6 +137,7 @@ class OfflineFolderWorker(
                 error = e.message ?: "Download failed",
                 recursive = recursive,
             )
+            OfflineNotifications.notifyFailed(applicationContext, shareId, path)
             return Result.failure()
         }
     }

@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import org.pianojockl.photoz.AppContainer
 import org.pianojockl.photoz.data.db.FolderCoverEntity
 import org.pianojockl.photoz.data.db.OfflineFolderEntity
+import org.pianojockl.photoz.data.db.Rating
 import org.pianojockl.photoz.data.db.WorkspaceEntity
 import org.pianojockl.photoz.data.offline.OfflineState
 import org.pianojockl.photoz.data.settings.RecentFolder
@@ -52,6 +53,20 @@ class SharesViewModel(private val container: AppContainer) : ViewModel() {
                 folders
                     .filter { it.state != OfflineState.CANCELLED }
                     .associateBy { "${it.shareId}|${it.path}" }
+            }
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = emptyMap(),
+            )
+
+    /** Keeper/reject counts per share, for the home smart lists. */
+    val ratingCounts: StateFlow<Map<String, Map<Rating, Int>>> =
+        container.photos.observeRatingCounts()
+            .map { list ->
+                list.groupBy { it.shareId }.mapValues { (_, rows) ->
+                    rows.associate { it.rating to it.count }
+                }
             }
             .stateIn(
                 scope = viewModelScope,

@@ -15,17 +15,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -38,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -56,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import org.pianojockl.photoz.R
 import org.pianojockl.photoz.data.db.FolderCoverEntity
 import org.pianojockl.photoz.data.db.OfflineFolderEntity
+import org.pianojockl.photoz.data.db.Rating
 import org.pianojockl.photoz.data.db.WorkspaceEntity
 import org.pianojockl.photoz.data.offline.OfflineState
 import org.pianojockl.photoz.data.settings.RecentFolder
@@ -66,6 +71,7 @@ import org.pianojockl.photoz.ui.components.FolderCover
 import org.pianojockl.photoz.ui.components.OfflineStatusChip
 import org.pianojockl.photoz.ui.components.StatusChip
 import org.pianojockl.photoz.ui.formatDate
+import org.pianojockl.photoz.ui.theme.SiftSemanticColors
 import org.pianojockl.photoz.ui.theme.SiftTheme
 
 @Composable
@@ -75,10 +81,12 @@ fun SharesScreen(
     recent: List<RecentFolder>,
     offline: Map<String, OfflineFolderEntity>,
     covers: Map<String, FolderCoverEntity>,
+    ratingCounts: Map<String, Map<Rating, Int>>,
     onOpen: (ShareProfile) -> Unit,
     onOpenWorkspace: (WorkspaceEntity) -> Unit,
     onOpenRecent: (RecentFolder) -> Unit,
     onOpenOffline: (OfflineFolderEntity) -> Unit,
+    onOpenSmartList: (String, Rating) -> Unit,
     onAdd: () -> Unit,
     onEdit: (ShareProfile) -> Unit,
     onDelete: (ShareProfile) -> Unit,
@@ -111,6 +119,19 @@ fun SharesScreen(
     }
     val continueFolder = visibleRecent.firstOrNull()
     val moreRecent = visibleRecent.drop(1)
+    val smartItems = remember(profiles, ratingCounts) {
+        profiles.flatMap { profile ->
+            val counts = ratingCounts[profile.id].orEmpty()
+            buildList {
+                counts[Rating.KEEPER]?.takeIf { it > 0 }?.let {
+                    add(SmartItem(profile.id, profile.displayLabel, Rating.KEEPER, it))
+                }
+                counts[Rating.REJECT]?.takeIf { it > 0 }?.let {
+                    add(SmartItem(profile.id, profile.displayLabel, Rating.REJECT, it))
+                }
+            }
+        }
+    }
 
     Scaffold(
         modifier = modifier,
@@ -181,6 +202,28 @@ fun SharesScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp),
                         )
+                    }
+                }
+
+                if (smartItems.isNotEmpty()) {
+                    item(key = "smart-header") {
+                        SectionHeader(stringResource(R.string.smart_lists))
+                    }
+                    item(key = "smart-row") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(
+                                items = smartItems,
+                                key = { "${it.shareId}|${it.rating}" },
+                            ) { item ->
+                                SmartListCard(
+                                    item = item,
+                                    onClick = { onOpenSmartList(item.shareId, item.rating) },
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -307,6 +350,66 @@ fun SharesScreen(
                 }
             },
         )
+    }
+}
+
+private data class SmartItem(
+    val shareId: String,
+    val shareLabel: String,
+    val rating: Rating,
+    val count: Int,
+)
+
+@Composable
+private fun SmartListCard(item: SmartItem, onClick: () -> Unit) {
+    val tint = if (item.rating == Rating.KEEPER) {
+        SiftSemanticColors.keeper
+    } else {
+        SiftSemanticColors.reject
+    }
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        modifier = Modifier
+            .width(168.dp)
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = if (item.rating == Rating.KEEPER) {
+                    Icons.Default.Star
+                } else {
+                    Icons.Default.Block
+                },
+                contentDescription = null,
+                tint = tint,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(
+                        if (item.rating == Rating.KEEPER) {
+                            R.string.smart_keepers_count
+                        } else {
+                            R.string.smart_rejects_count
+                        },
+                        item.count,
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                )
+                Text(
+                    text = item.shareLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
@@ -490,10 +593,12 @@ private fun SharesScreenPreview() {
             ),
             offline = emptyMap(),
             covers = emptyMap(),
+            ratingCounts = emptyMap(),
             onOpen = {},
             onOpenWorkspace = {},
             onOpenRecent = {},
             onOpenOffline = {},
+            onOpenSmartList = { _, _ -> },
             onAdd = {},
             onEdit = {},
             onDelete = {},

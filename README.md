@@ -42,6 +42,10 @@ Sift is built around a thumbnail cache:
 - [x] Folder summary and offline download cancel in Storage
 - [x] Recursive offline downloads (optional subfolders), update/repair offline copy, offline subfolder browsing
 - [x] Automatic thumbnail cache limit with oldest-first cleanup (Settings backup includes it)
+- [x] Offline download progress/finished notifications (with runtime permission request)
+- [x] Backup v2: checksum, restore preview, optional AES-GCM encrypted share passwords with passphrase
+- [x] Smart lists for keeper/reject counts per share on home
+- [x] Per-folder view memory (sort, grouping, columns, thumbnail shape) with global defaults
 
 ## Roadmap
 
@@ -55,8 +59,8 @@ an APK on the [releases page](https://github.com/pianojockl/photoz/releases);
 open it on the phone and install, or:
 
 ```sh
-gh release download v0.21.0 --pattern '*.apk'
-adb install -r photoz-0.21.0-debug.apk
+gh release download v0.22.0 --pattern '*.apk'
+adb install -r photoz-0.22.0-debug.apk
 ```
 
 Untagged builds are also available as the `photoz-debug` workflow artifact.

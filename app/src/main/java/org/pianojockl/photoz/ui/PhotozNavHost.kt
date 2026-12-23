@@ -21,6 +21,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import org.pianojockl.photoz.AppContainer
 import org.pianojockl.photoz.R
+import org.pianojockl.photoz.data.db.Rating
 import org.pianojockl.photoz.data.smb.SmbPath
 import org.pianojockl.photoz.ui.browser.BrowserEvent
 import org.pianojockl.photoz.ui.browser.BrowserScreen
@@ -33,6 +34,8 @@ import org.pianojockl.photoz.ui.shares.SharesScreen
 import org.pianojockl.photoz.ui.shares.SharesViewModel
 import org.pianojockl.photoz.ui.settings.SettingsScreen
 import org.pianojockl.photoz.ui.settings.SettingsViewModel
+import org.pianojockl.photoz.ui.smart.SmartListScreen
+import org.pianojockl.photoz.ui.smart.SmartListViewModel
 import org.pianojockl.photoz.ui.storage.StorageScreen
 import org.pianojockl.photoz.ui.storage.StorageViewModel
 
@@ -57,6 +60,7 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val recent by viewModel.recentFolders.collectAsStateWithLifecycle()
             val offline by viewModel.offline.collectAsStateWithLifecycle()
             val covers by viewModel.covers.collectAsStateWithLifecycle()
+            val ratingCounts by viewModel.ratingCounts.collectAsStateWithLifecycle()
 
             SharesScreen(
                 profiles = profiles,
@@ -64,6 +68,7 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 recent = recent,
                 offline = offline,
                 covers = covers,
+                ratingCounts = ratingCounts,
                 onOpen = { profile -> navController.navigate("browse/${profile.id}") },
                 onOpenWorkspace = { workspace ->
                     navController.navigate(
@@ -80,6 +85,9 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                         "browse/${folder.shareId}?$ARG_PATH=${encodePath(folder.path)}" +
                             "&$ARG_OFFLINE=true",
                     )
+                },
+                onOpenSmartList = { shareId, rating ->
+                    navController.navigate("smart/$shareId/${rating.name}")
                 },
                 onAdd = { navController.navigate(ROUTE_EDIT) },
                 onEdit = { profile -> navController.navigate("edit/${profile.id}") },
@@ -100,6 +108,7 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
             val accent by viewModel.accent.collectAsStateWithLifecycle()
             val backupMessage by viewModel.backupMessage.collectAsStateWithLifecycle()
+            val importPreview by viewModel.importPreview.collectAsStateWithLifecycle()
 
             SettingsScreen(
                 themeMode = themeMode,
@@ -110,9 +119,35 @@ fun PhotozNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onOpenStorage = { navController.navigate(ROUTE_STORAGE) },
                 onOpenArchive = { navController.navigate(ROUTE_ARCHIVE) },
                 onExportBackup = viewModel::exportBackup,
-                onImportBackup = viewModel::importBackup,
+                onPreviewImport = viewModel::previewImport,
+                importPreview = importPreview,
+                onConfirmImport = viewModel::confirmImport,
+                onDismissImport = viewModel::dismissImport,
                 backupMessage = backupMessage,
                 onBackupMessageShown = viewModel::consumeBackupMessage,
+            )
+        }
+
+        composable(
+            route = ROUTE_SMART,
+            arguments = listOf(
+                navArgument(ARG_SHARE_ID) { type = NavType.StringType },
+                navArgument(ARG_SMART_RATING) { type = NavType.StringType },
+            ),
+        ) { entry ->
+            val shareId = entry.arguments?.getString(ARG_SHARE_ID).orEmpty()
+            val ratingArg = entry.arguments?.getString(ARG_SMART_RATING).orEmpty()
+            val rating = runCatching { Rating.valueOf(ratingArg) }.getOrDefault(Rating.KEEPER)
+            val factory = remember(container, shareId, rating) {
+                viewModelFactory {
+                    initializer { SmartListViewModel(container, shareId, rating) }
+                }
+            }
+            val viewModel: SmartListViewModel = viewModel(factory = factory)
+
+            SmartListScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() },
             )
         }
 
@@ -371,11 +406,13 @@ private const val ARG_SHARE_ID = "shareId"
 private const val ARG_PROFILE_ID = "profileId"
 private const val ARG_PATH = "path"
 private const val ARG_OFFLINE = "offline"
+private const val ARG_SMART_RATING = "rating"
 
 private const val ROUTE_SHARES = "shares"
 private const val ROUTE_STORAGE = "storage"
 private const val ROUTE_SETTINGS = "settings"
 private const val ROUTE_ARCHIVE = "archive"
+private const val ROUTE_SMART = "smart/{$ARG_SHARE_ID}/{$ARG_SMART_RATING}"
 private const val ROUTE_BROWSE = "browse/{$ARG_SHARE_ID}?$ARG_PATH={$ARG_PATH}&$ARG_OFFLINE={$ARG_OFFLINE}"
 private const val ROUTE_EDIT = "edit"
 private const val ROUTE_EDIT_EXISTING = "edit/{$ARG_PROFILE_ID}"

@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.map
 import org.pianojockl.photoz.data.db.PhotoDao
 import org.pianojockl.photoz.data.db.PhotoEntity
 import org.pianojockl.photoz.data.db.PhotoState
+import org.pianojockl.photoz.data.db.RatingCount
 import org.pianojockl.photoz.data.db.Rating
 import org.pianojockl.photoz.data.smb.SmbEntry
 
@@ -28,6 +29,11 @@ class PhotoStore(private val dao: PhotoDao) {
         dao.observeFolder(shareId, folder).map { photos ->
             photos.associate { photo -> photo.path to PhotoState(photo.status, photo.rating) }
         }
+
+    fun observeRatingCounts(): Flow<List<RatingCount>> = dao.observeRatingCounts()
+
+    fun observeByRating(shareId: String, rating: Rating): Flow<List<PhotoEntity>> =
+        dao.observeByRating(shareId, rating)
 
     suspend fun setRating(shareId: String, entry: SmbEntry, rating: Rating) =
         update(shareId, entry) { photo ->

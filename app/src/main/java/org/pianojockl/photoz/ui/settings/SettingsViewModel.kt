@@ -11,8 +11,15 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.pianojockl.photoz.AppContainer
 import org.pianojockl.photoz.R
+import org.pianojockl.photoz.data.backup.BackupInfo
+import org.pianojockl.photoz.data.backup.BackupPassphraseException
 import org.pianojockl.photoz.data.settings.AppAccent
 import org.pianojockl.photoz.data.settings.AppThemeMode
+
+data class ImportPreview(
+    val uri: Uri,
+    val info: BackupInfo,
+)
 
 class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
@@ -39,18 +46,42 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     private val _backupMessage = MutableStateFlow<Int?>(null)
     val backupMessage: StateFlow<Int?> = _backupMessage.asStateFlow()
 
-    fun exportBackup(uri: Uri) {
+    private val _importPreview = MutableStateFlow<ImportPreview?>(null)
+    val importPreview: StateFlow<ImportPreview?> = _importPreview.asStateFlow()
+
+    fun exportBackup(uri: Uri, passphrase: String?) {
         viewModelScope.launch {
-            _backupMessage.value = runCatching { container.backup.export(uri) }
-                .fold({ R.string.backup_exported }, { R.string.backup_failed })
+            _backupMessage.value = runCatching {
+                container.backup.export(uri, passphrase)
+            }.fold({ R.string.backup_exported }, { R.string.backup_failed })
         }
     }
 
-    fun importBackup(uri: Uri) {
+    fun previewImport(uri: Uri) {
         viewModelScope.launch {
-            _backupMessage.value = runCatching { container.backup.import(uri) }
-                .fold({ R.string.backup_imported }, { R.string.backup_failed })
+            runCatching { container.backup.inspect(uri) }
+                .onSuccess { info -> _importPreview.value = ImportPreview(uri, info) }
+                .onFailure { _backupMessage.value = R.string.backup_failed }
         }
+    }
+
+    fun confirmImport(passphrase: String?) {
+        val preview = _importPreview.value ?: return
+        _importPreview.value = null
+        viewModelScope.launch {
+            _backupMessage.value = try {
+                container.backup.import(preview.uri, passphrase)
+                R.string.backup_imported
+            } catch (e: BackupPassphraseException) {
+                R.string.backup_wrong_passphrase
+            } catch (e: Exception) {
+                R.string.backup_failed
+            }
+        }
+    }
+
+    fun dismissImport() {
+        _importPreview.value = null
     }
 
     fun consumeBackupMessage() {
