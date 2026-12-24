@@ -52,21 +52,33 @@ Sift is built around a thumbnail cache:
 Detailed handoff plans for UI polish and future features live in
 [ROADMAP.md](ROADMAP.md).
 
+## APK herunterladen
+
+Nach jedem grünen Build auf `main` wird ein minifizierter Release-Build
+(R8 + Resource-Shrinking) als Rolling Release `latest` aktualisiert:
+
+**[sift.apk herunterladen](https://github.com/pianojockl/photoz/releases/download/latest/sift.apk)**
+
+- Signiert mit dem CI-Debug-Keystore, damit Test-APKs über bestehende
+  Installationen aktualisieren.
+- `sift-<version>.apk` und `mapping.txt.gz` liegen ebenfalls im Release.
+- Installation: Datei aufs Gerät kopieren und öffnen, oder
+  `adb install -r sift.apk`.
+
 ## Building
 
-Builds run in CI (GitHub Actions, JDK 21, Android SDK 37). Every tag publishes
-an APK on the [releases page](https://github.com/pianojockl/photoz/releases);
-open it on the phone and install, or:
+Builds run in CI (GitHub Actions, JDK 21, Android SDK 37.2). Every green
+`main` build uploads `sift-<version>.apk`, `sift.apk` and `mapping.txt.gz`
+and updates the rolling `latest` release; `v*` tags publish a versioned
+release on the [releases page](https://github.com/pianojockl/photoz/releases).
+With `gh`:
 
 ```sh
-gh release download v1.0.0 --pattern '*.apk'
-adb install -r sift-1.0.0-debug.apk
+gh release download latest --repo pianojockl/photoz --pattern 'sift.apk'
+adb install -r sift.apk
 ```
 
-Untagged builds are also available as the `sift-debug` workflow artifact.
-
-The debug signing key is cached in CI, so updates install over an existing
-build.
+The signing key is cached in CI, so updates install over an existing build.
 
 ## Requirements and migration
 

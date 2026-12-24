@@ -23,11 +23,15 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            // CI ships test APKs signed with the cached debug key so they
+            // install over existing builds.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
