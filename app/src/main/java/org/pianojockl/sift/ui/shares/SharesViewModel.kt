@@ -86,6 +86,16 @@ class SharesViewModel(private val container: AppContainer) : ViewModel() {
         initialValue = "",
     )
 
+    val rethinkActive: StateFlow<Boolean> = container.settings.rethinkActive.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = false,
+    )
+
+    fun setRethinkActive(active: Boolean) {
+        viewModelScope.launch { container.settings.setRethinkActive(active) }
+    }
+
     fun deleteShare(id: String) {
         viewModelScope.launch {
             container.settings.deleteProfile(id)

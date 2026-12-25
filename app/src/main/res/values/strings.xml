@@ -361,4 +361,9 @@
     <string name="rethink_not_installed">RethinkDNS is not installed</string>
     <string name="rethink_missing_ids">Set at least one WireGuard config ID first</string>
     <string name="rethink_failed">Could not send the RethinkDNS request</string>
+    <string name="rethink_state">Last requested state: %1$s</string>
+    <string name="rethink_state_active">Active (on)</string>
+    <string name="rethink_state_inactive">Inactive (off)</string>
+    <string name="rethink_toggle_active">WireGuard active — tap to stop</string>
+    <string name="rethink_toggle_inactive">WireGuard inactive — tap to start</string>
 </resources>

@@ -105,6 +105,11 @@ class SettingsRepository(context: Context) {
         prefs[KEY_RETHINK_WG_IDS] ?: ""
     }
 
+    /** Last WireGuard state requested by Sift for RethinkDNS; local-only. */
+    val rethinkActive: Flow<Boolean> = store.data.map { prefs ->
+        prefs[KEY_RETHINK_ACTIVE] ?: false
+    }
+
     val themeMode: Flow<AppThemeMode> = store.data.map { prefs ->
         AppThemeMode.fromStorage(prefs[KEY_THEME_MODE])
     }
@@ -266,6 +271,10 @@ class SettingsRepository(context: Context) {
 
     suspend fun setRethinkWgIds(ids: String) {
         store.edit { prefs -> prefs[KEY_RETHINK_WG_IDS] = ids.trim() }
+    }
+
+    suspend fun setRethinkActive(active: Boolean) {
+        store.edit { prefs -> prefs[KEY_RETHINK_ACTIVE] = active }
     }
 
     suspend fun setFolderViewPrefs(shareId: String, folder: String, prefs: FolderViewPrefs) {
@@ -466,6 +475,7 @@ class SettingsRepository(context: Context) {
         val KEY_FOLDER_VIEWS = stringPreferencesKey("folderViewPrefs")
         val KEY_RETHINK_ENABLED = booleanPreferencesKey("rethinkEnabled")
         val KEY_RETHINK_WG_IDS = stringPreferencesKey("rethinkWgIds")
+        val KEY_RETHINK_ACTIVE = booleanPreferencesKey("rethinkActive")
 
         val KEY_LEGACY_HOST = stringPreferencesKey("host")
         val KEY_LEGACY_SHARE = stringPreferencesKey("share")

@@ -55,12 +55,22 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         initialValue = "",
     )
 
+    val rethinkActive: StateFlow<Boolean> = container.settings.rethinkActive.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = false,
+    )
+
     fun setRethinkEnabled(enabled: Boolean) {
         viewModelScope.launch { container.settings.setRethinkEnabled(enabled) }
     }
 
     fun setRethinkWgIds(ids: String) {
         viewModelScope.launch { container.settings.setRethinkWgIds(ids) }
+    }
+
+    fun setRethinkActive(active: Boolean) {
+        viewModelScope.launch { container.settings.setRethinkActive(active) }
     }
 
     private val _backupMessage = MutableStateFlow<Int?>(null)

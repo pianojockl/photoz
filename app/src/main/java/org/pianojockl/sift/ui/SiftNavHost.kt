@@ -63,6 +63,7 @@ fun SiftNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val ratingCounts by viewModel.ratingCounts.collectAsStateWithLifecycle()
             val rethinkEnabled by viewModel.rethinkEnabled.collectAsStateWithLifecycle()
             val rethinkWgIds by viewModel.rethinkWgIds.collectAsStateWithLifecycle()
+            val rethinkActive by viewModel.rethinkActive.collectAsStateWithLifecycle()
 
             SharesScreen(
                 profiles = profiles,
@@ -73,6 +74,8 @@ fun SiftNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 ratingCounts = ratingCounts,
                 rethinkEnabled = rethinkEnabled,
                 rethinkWgIds = rethinkWgIds,
+                rethinkActive = rethinkActive,
+                onRethinkActiveChange = viewModel::setRethinkActive,
                 onOpen = { profile -> navController.navigate("browse/${profile.id}") },
                 onOpenWorkspace = { workspace ->
                     navController.navigate(
@@ -115,6 +118,7 @@ fun SiftNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val importPreview by viewModel.importPreview.collectAsStateWithLifecycle()
             val rethinkEnabled by viewModel.rethinkEnabled.collectAsStateWithLifecycle()
             val rethinkWgIds by viewModel.rethinkWgIds.collectAsStateWithLifecycle()
+            val rethinkActive by viewModel.rethinkActive.collectAsStateWithLifecycle()
 
             SettingsScreen(
                 themeMode = themeMode,
@@ -126,8 +130,10 @@ fun SiftNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onOpenArchive = { navController.navigate(ROUTE_ARCHIVE) },
                 rethinkEnabled = rethinkEnabled,
                 rethinkWgIds = rethinkWgIds,
+                rethinkActive = rethinkActive,
                 onRethinkEnabled = viewModel::setRethinkEnabled,
                 onRethinkWgIds = viewModel::setRethinkWgIds,
+                onRethinkActiveChange = viewModel::setRethinkActive,
                 onExportBackup = viewModel::exportBackup,
                 onPreviewImport = viewModel::previewImport,
                 importPreview = importPreview,

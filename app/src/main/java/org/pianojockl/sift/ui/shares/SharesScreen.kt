@@ -91,6 +91,8 @@ fun SharesScreen(
     ratingCounts: Map<String, Map<Rating, Int>>,
     rethinkEnabled: Boolean,
     rethinkWgIds: String,
+    rethinkActive: Boolean,
+    onRethinkActiveChange: (Boolean) -> Unit,
     onOpen: (ShareProfile) -> Unit,
     onOpenWorkspace: (WorkspaceEntity) -> Unit,
     onOpenRecent: (RecentFolder) -> Unit,
@@ -105,7 +107,6 @@ fun SharesScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val rethinkInstalled = remember(context) { RethinkVpn.isInstalled(context) }
     var pendingDelete by remember { mutableStateOf<ShareProfile?>(null) }
     val profilesById = remember(profiles) { profiles.associateBy { it.id } }
@@ -154,22 +155,37 @@ fun SharesScreen(
                     if (rethinkEnabled && rethinkInstalled) {
                         IconButton(
                             onClick = {
-                                val host = profiles
-                                    .firstOrNull { it.connection.host.isNotBlank() }
-                                    ?.connection?.host.orEmpty()
-                                scope.launch {
-                                    val result = RethinkVpn.toggle(context, host, rethinkWgIds)
-                                    Toast.makeText(
-                                        context,
-                                        result.messageRes(),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
+                                val nextActive = !rethinkActive
+                                val result = RethinkVpn.toggle(context, rethinkActive, rethinkWgIds)
+                                Toast.makeText(
+                                    context,
+                                    result.messageRes(),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                                val expected = if (nextActive) {
+                                    org.pianojockl.sift.data.vpn.RethinkAction.STARTED
+                                } else {
+                                    org.pianojockl.sift.data.vpn.RethinkAction.STOPPED
+                                }
+                                if (result == expected) {
+                                    onRethinkActiveChange(nextActive)
                                 }
                             },
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Lock,
-                                contentDescription = stringResource(R.string.rethink_toggle),
+                                contentDescription = stringResource(
+                                    if (rethinkActive) {
+                                        R.string.rethink_toggle_active
+                                    } else {
+                                        R.string.rethink_toggle_inactive
+                                    },
+                                ),
+                                tint = if (rethinkActive) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                             )
                         }
                     }
@@ -630,6 +646,8 @@ private fun SharesScreenPreview() {
             ratingCounts = emptyMap(),
             rethinkEnabled = false,
             rethinkWgIds = "",
+            rethinkActive = false,
+            onRethinkActiveChange = {},
             onOpen = {},
             onOpenWorkspace = {},
             onOpenRecent = {},

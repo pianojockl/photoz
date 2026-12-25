@@ -86,8 +86,10 @@ fun SettingsScreen(
     onOpenArchive: () -> Unit,
     rethinkEnabled: Boolean,
     rethinkWgIds: String,
+    rethinkActive: Boolean,
     onRethinkEnabled: (Boolean) -> Unit,
     onRethinkWgIds: (String) -> Unit,
+    onRethinkActiveChange: (Boolean) -> Unit,
     onExportBackup: (Uri, String?) -> Unit,
     onPreviewImport: (Uri) -> Unit,
     importPreview: ImportPreview?,
@@ -98,11 +100,13 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val sendRethink: (String, RethinkAction) -> Unit = { action, success ->
-        scope.launch {
-            val result = RethinkVpn.sendAction(context, action, rethinkWgIds, success)
-            Toast.makeText(context, result.messageRes(), Toast.LENGTH_SHORT).show()
+        val result = RethinkVpn.sendAction(context, action, rethinkWgIds, success)
+        Toast.makeText(context, result.messageRes(), Toast.LENGTH_SHORT).show()
+        if (result == success) {
+            onRethinkActiveChange(
+                success == RethinkAction.STARTED || success == RethinkAction.RESUMED,
+            )
         }
     }
     var exportDialog by remember { mutableStateOf(false) }
@@ -358,6 +362,17 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
+                Text(
+                    text = stringResource(
+                        R.string.rethink_state,
+                        stringResource(
+                            if (rethinkActive) R.string.rethink_state_active else R.string.rethink_state_inactive,
+                        ),
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -503,8 +518,10 @@ private fun SettingsScreenPreview() {
             onOpenArchive = {},
             rethinkEnabled = false,
             rethinkWgIds = "",
+            rethinkActive = false,
             onRethinkEnabled = {},
             onRethinkWgIds = {},
+            onRethinkActiveChange = {},
             onExportBackup = { _, _ -> },
             onPreviewImport = {},
             importPreview = null,

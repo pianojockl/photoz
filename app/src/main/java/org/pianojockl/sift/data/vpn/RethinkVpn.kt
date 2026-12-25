@@ -2,11 +2,7 @@ package org.pianojockl.sift.data.vpn
 
 import android.content.Context
 import android.content.Intent
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import org.pianojockl.sift.R
-import java.net.InetSocketAddress
-import java.net.Socket
 
 enum class RethinkAction {
     STARTED,
@@ -55,33 +51,13 @@ object RethinkVpn {
         return if (send(context, action, wgIds)) success else RethinkAction.FAILED
     }
 
-    /**
-     * Probes the NAS first: if SMB port 445 is reachable the tunnel is
-     * assumed up and gets stopped, otherwise WireGuard is started.
-     */
-    suspend fun toggle(context: Context, host: String, wgIds: String): RethinkAction {
-        if (wgIds.trim().isEmpty()) return RethinkAction.NOT_CONFIGURED
-        if (!isInstalled(context)) return RethinkAction.NOT_INSTALLED
-        val reachable = host.isNotBlank() && withContext(Dispatchers.IO) {
-            runCatching {
-                Socket().use { socket ->
-                    socket.connect(InetSocketAddress(host, SMB_PORT), PROBE_TIMEOUT_MS)
-                    true
-                }
-            }.getOrDefault(false)
-        }
-        return if (reachable) {
-            if (send(context, ACTION_WG_STOP, wgIds)) {
-                RethinkAction.STOPPED
-            } else {
-                RethinkAction.FAILED
-            }
+    /** Starts WireGuard when [active] is false, otherwise stops it. */
+    fun toggle(context: Context, active: Boolean, wgIds: String): RethinkAction {
+        val nextActive = !active
+        return if (nextActive) {
+            sendAction(context, ACTION_WG_START, wgIds, RethinkAction.STARTED)
         } else {
-            if (send(context, ACTION_WG_START, wgIds)) {
-                RethinkAction.STARTED
-            } else {
-                RethinkAction.FAILED
-            }
+            sendAction(context, ACTION_WG_STOP, wgIds, RethinkAction.STOPPED)
         }
     }
 
@@ -106,6 +82,4 @@ object RethinkVpn {
 
     private const val EXTRA_SENDER = "sender"
     private const val EXTRA_WG_IDS = "wg_ids"
-    private const val SMB_PORT = 445
-    private const val PROBE_TIMEOUT_MS = 700
 }
