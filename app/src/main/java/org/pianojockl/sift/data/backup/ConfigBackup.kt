@@ -323,6 +323,8 @@ class ConfigBackup(
         put("hideArchivedFolders", prefs.hideArchivedFolders)
         put("archivedFolders", JSONArray(prefs.archivedFolders.toList()))
         put("thumbnailLimitMb", prefs.thumbnailLimitMb)
+        put("rethinkEnabled", prefs.rethinkEnabled)
+        put("rethinkWgIds", prefs.rethinkWgIds)
         put("folderViewPrefs", JSONObject().apply {
             prefs.folderViewPrefs.forEach { (key, value) ->
                 put(
@@ -385,6 +387,8 @@ class ConfigBackup(
             recentFolders = recent,
             thumbnailLimitMb = obj.optInt("thumbnailLimitMb", 0),
             folderViewPrefs = decodeFolderViews(obj.optJSONObject("folderViewPrefs")),
+            rethinkEnabled = obj.optBoolean("rethinkEnabled", false),
+            rethinkWgIds = obj.optString("rethinkWgIds"),
         )
     }
 

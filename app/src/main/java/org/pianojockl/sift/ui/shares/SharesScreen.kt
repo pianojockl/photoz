@@ -2,6 +2,7 @@
 
 package org.pianojockl.sift.ui.shares
 
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
@@ -49,9 +51,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,6 +70,8 @@ import org.pianojockl.sift.data.offline.OfflineState
 import org.pianojockl.sift.data.settings.RecentFolder
 import org.pianojockl.sift.data.settings.ShareProfile
 import org.pianojockl.sift.data.smb.SmbConnection
+import org.pianojockl.sift.data.vpn.RethinkVpn
+import org.pianojockl.sift.data.vpn.messageRes
 import org.pianojockl.sift.ui.components.FolderCard
 import org.pianojockl.sift.ui.components.FolderCover
 import org.pianojockl.sift.ui.components.OfflineStatusChip
@@ -73,6 +79,7 @@ import org.pianojockl.sift.ui.components.StatusChip
 import org.pianojockl.sift.ui.formatDate
 import org.pianojockl.sift.ui.theme.SiftSemanticColors
 import org.pianojockl.sift.ui.theme.SiftTheme
+import kotlinx.coroutines.launch
 
 @Composable
 fun SharesScreen(
@@ -82,6 +89,8 @@ fun SharesScreen(
     offline: Map<String, OfflineFolderEntity>,
     covers: Map<String, FolderCoverEntity>,
     ratingCounts: Map<String, Map<Rating, Int>>,
+    rethinkEnabled: Boolean,
+    rethinkWgIds: String,
     onOpen: (ShareProfile) -> Unit,
     onOpenWorkspace: (WorkspaceEntity) -> Unit,
     onOpenRecent: (RecentFolder) -> Unit,
@@ -95,6 +104,9 @@ fun SharesScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val rethinkInstalled = remember(context) { RethinkVpn.isInstalled(context) }
     var pendingDelete by remember { mutableStateOf<ShareProfile?>(null) }
     val profilesById = remember(profiles) { profiles.associateBy { it.id } }
     val visibleWorkspaces = remember(workspaces, profilesById) {
@@ -139,6 +151,28 @@ fun SharesScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
                 actions = {
+                    if (rethinkEnabled && rethinkInstalled) {
+                        IconButton(
+                            onClick = {
+                                val host = profiles
+                                    .firstOrNull { it.connection.host.isNotBlank() }
+                                    ?.connection?.host.orEmpty()
+                                scope.launch {
+                                    val result = RethinkVpn.toggle(context, host, rethinkWgIds)
+                                    Toast.makeText(
+                                        context,
+                                        result.messageRes(),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Lock,
+                                contentDescription = stringResource(R.string.rethink_toggle),
+                            )
+                        }
+                    }
                     IconButton(onClick = onOpenStorage) {
                         Icon(
                             imageVector = Icons.Default.Storage,
@@ -594,6 +628,8 @@ private fun SharesScreenPreview() {
             offline = emptyMap(),
             covers = emptyMap(),
             ratingCounts = emptyMap(),
+            rethinkEnabled = false,
+            rethinkWgIds = "",
             onOpen = {},
             onOpenWorkspace = {},
             onOpenRecent = {},

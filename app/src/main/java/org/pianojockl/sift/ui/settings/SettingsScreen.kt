@@ -27,6 +27,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
@@ -36,9 +37,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -46,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -60,12 +64,16 @@ import org.pianojockl.sift.BuildConfig
 import org.pianojockl.sift.R
 import org.pianojockl.sift.data.settings.AppAccent
 import org.pianojockl.sift.data.settings.AppThemeMode
+import org.pianojockl.sift.data.vpn.RethinkAction
+import org.pianojockl.sift.data.vpn.RethinkVpn
+import org.pianojockl.sift.data.vpn.messageRes
 import org.pianojockl.sift.ui.formatDate
 import org.pianojockl.sift.ui.theme.Catppuccin
 import org.pianojockl.sift.ui.theme.SiftTheme
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -76,6 +84,10 @@ fun SettingsScreen(
     onAccent: (AppAccent) -> Unit,
     onOpenStorage: () -> Unit,
     onOpenArchive: () -> Unit,
+    rethinkEnabled: Boolean,
+    rethinkWgIds: String,
+    onRethinkEnabled: (Boolean) -> Unit,
+    onRethinkWgIds: (String) -> Unit,
     onExportBackup: (Uri, String?) -> Unit,
     onPreviewImport: (Uri) -> Unit,
     importPreview: ImportPreview?,
@@ -86,6 +98,13 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val sendRethink: (String, RethinkAction) -> Unit = { action, success ->
+        scope.launch {
+            val result = RethinkVpn.sendAction(context, action, rethinkWgIds, success)
+            Toast.makeText(context, result.messageRes(), Toast.LENGTH_SHORT).show()
+        }
+    }
     var exportDialog by remember { mutableStateOf(false) }
     var exportPassphrase by remember { mutableStateOf("") }
     var pendingExportPassphrase by remember { mutableStateOf<String?>(null) }
@@ -307,6 +326,81 @@ fun SettingsScreen(
                 }
             }
 
+            item(key = "rethink") {
+                Spacer(Modifier.height(8.dp))
+                SectionHeader(stringResource(R.string.rethink_section))
+                ListItem(
+                    leadingContent = { Icon(Icons.Default.Lock, contentDescription = null) },
+                    supportingContent = { Text(stringResource(R.string.rethink_enabled_desc)) },
+                    trailingContent = {
+                        Switch(
+                            checked = rethinkEnabled,
+                            onCheckedChange = onRethinkEnabled,
+                        )
+                    },
+                    modifier = Modifier.clickable { onRethinkEnabled(!rethinkEnabled) },
+                ) {
+                    Text(stringResource(R.string.rethink_enabled))
+                }
+                OutlinedTextField(
+                    value = rethinkWgIds,
+                    onValueChange = onRethinkWgIds,
+                    label = { Text(stringResource(R.string.rethink_ids)) },
+                    placeholder = { Text(stringResource(R.string.rethink_ids_hint)) },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+                Text(
+                    text = stringResource(R.string.rethink_instructions),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp),
+                ) {
+                    TextButton(
+                        onClick = { sendRethink(RethinkVpn.ACTION_WG_START, RethinkAction.STARTED) },
+                    ) {
+                        Text(stringResource(R.string.rethink_start))
+                    }
+                    TextButton(
+                        onClick = { sendRethink(RethinkVpn.ACTION_WG_STOP, RethinkAction.STOPPED) },
+                    ) {
+                        Text(stringResource(R.string.rethink_stop))
+                    }
+                    TextButton(
+                        onClick = { sendRethink(RethinkVpn.ACTION_WG_PAUSE, RethinkAction.PAUSED) },
+                    ) {
+                        Text(stringResource(R.string.rethink_pause))
+                    }
+                    TextButton(
+                        onClick = { sendRethink(RethinkVpn.ACTION_WG_RESUME, RethinkAction.RESUMED) },
+                    ) {
+                        Text(stringResource(R.string.rethink_resume))
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (!RethinkVpn.open(context)) {
+                            Toast.makeText(
+                                context,
+                                R.string.rethink_not_installed,
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Text(stringResource(R.string.rethink_open))
+                }
+            }
+
             item(key = "backup") {
                 Spacer(Modifier.height(8.dp))
                 SectionHeader(stringResource(R.string.settings_backup))
@@ -407,6 +501,10 @@ private fun SettingsScreenPreview() {
             onAccent = {},
             onOpenStorage = {},
             onOpenArchive = {},
+            rethinkEnabled = false,
+            rethinkWgIds = "",
+            onRethinkEnabled = {},
+            onRethinkWgIds = {},
             onExportBackup = { _, _ -> },
             onPreviewImport = {},
             importPreview = null,

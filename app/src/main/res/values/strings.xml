@@ -342,4 +342,23 @@
     <string name="backup_export_action">Export</string>
     <string name="backup_checksum_ok">File checksum verified</string>
     <string name="backup_passwords_included">Share passwords are encrypted.</string>
+    <string name="rethink_section">RethinkDNS WireGuard</string>
+    <string name="rethink_enabled">Enable RethinkDNS control</string>
+    <string name="rethink_enabled_desc">Show a WireGuard toggle button on the home screen</string>
+    <string name="rethink_ids">WireGuard config IDs</string>
+    <string name="rethink_ids_hint">e.g. 1 or 1,2</string>
+    <string name="rethink_instructions">In RethinkDNS open Settings → Automation, add org.pianojockl.sift as a trusted sender, and enable the WireGuard automation toggle (RethinkDNS v058 or newer).</string>
+    <string name="rethink_start">Start WireGuard</string>
+    <string name="rethink_stop">Stop WireGuard</string>
+    <string name="rethink_pause">Pause</string>
+    <string name="rethink_resume">Resume</string>
+    <string name="rethink_open">Open RethinkDNS</string>
+    <string name="rethink_toggle">Toggle NAS WireGuard</string>
+    <string name="rethink_started">WireGuard start sent to RethinkDNS</string>
+    <string name="rethink_stopped">WireGuard stop sent to RethinkDNS</string>
+    <string name="rethink_paused">WireGuard pause sent to RethinkDNS</string>
+    <string name="rethink_resumed">WireGuard resume sent to RethinkDNS</string>
+    <string name="rethink_not_installed">RethinkDNS is not installed</string>
+    <string name="rethink_missing_ids">Set at least one WireGuard config ID first</string>
+    <string name="rethink_failed">Could not send the RethinkDNS request</string>
 </resources>

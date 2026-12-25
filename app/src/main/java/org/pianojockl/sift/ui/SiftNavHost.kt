@@ -61,6 +61,8 @@ fun SiftNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val offline by viewModel.offline.collectAsStateWithLifecycle()
             val covers by viewModel.covers.collectAsStateWithLifecycle()
             val ratingCounts by viewModel.ratingCounts.collectAsStateWithLifecycle()
+            val rethinkEnabled by viewModel.rethinkEnabled.collectAsStateWithLifecycle()
+            val rethinkWgIds by viewModel.rethinkWgIds.collectAsStateWithLifecycle()
 
             SharesScreen(
                 profiles = profiles,
@@ -69,6 +71,8 @@ fun SiftNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 offline = offline,
                 covers = covers,
                 ratingCounts = ratingCounts,
+                rethinkEnabled = rethinkEnabled,
+                rethinkWgIds = rethinkWgIds,
                 onOpen = { profile -> navController.navigate("browse/${profile.id}") },
                 onOpenWorkspace = { workspace ->
                     navController.navigate(
@@ -109,6 +113,8 @@ fun SiftNavHost(container: AppContainer, modifier: Modifier = Modifier) {
             val accent by viewModel.accent.collectAsStateWithLifecycle()
             val backupMessage by viewModel.backupMessage.collectAsStateWithLifecycle()
             val importPreview by viewModel.importPreview.collectAsStateWithLifecycle()
+            val rethinkEnabled by viewModel.rethinkEnabled.collectAsStateWithLifecycle()
+            val rethinkWgIds by viewModel.rethinkWgIds.collectAsStateWithLifecycle()
 
             SettingsScreen(
                 themeMode = themeMode,
@@ -118,6 +124,10 @@ fun SiftNavHost(container: AppContainer, modifier: Modifier = Modifier) {
                 onAccent = viewModel::setAccent,
                 onOpenStorage = { navController.navigate(ROUTE_STORAGE) },
                 onOpenArchive = { navController.navigate(ROUTE_ARCHIVE) },
+                rethinkEnabled = rethinkEnabled,
+                rethinkWgIds = rethinkWgIds,
+                onRethinkEnabled = viewModel::setRethinkEnabled,
+                onRethinkWgIds = viewModel::setRethinkWgIds,
                 onExportBackup = viewModel::exportBackup,
                 onPreviewImport = viewModel::previewImport,
                 importPreview = importPreview,

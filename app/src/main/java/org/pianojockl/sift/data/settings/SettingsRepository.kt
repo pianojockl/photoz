@@ -41,6 +41,8 @@ data class BackupPrefs(
     val recentFolders: List<RecentFolder> = emptyList(),
     val thumbnailLimitMb: Int = 0,
     val folderViewPrefs: Map<String, FolderViewPrefs> = emptyMap(),
+    val rethinkEnabled: Boolean = false,
+    val rethinkWgIds: String = "",
 )
 
 /** A folder opened recently, shown on the home screen. */
@@ -93,6 +95,14 @@ class SettingsRepository(context: Context) {
 
     val folderViewPrefs: Flow<Map<String, FolderViewPrefs>> = store.data.map { prefs ->
         decodeFolderViews(prefs[KEY_FOLDER_VIEWS])
+    }
+
+    val rethinkEnabled: Flow<Boolean> = store.data.map { prefs ->
+        prefs[KEY_RETHINK_ENABLED] ?: false
+    }
+
+    val rethinkWgIds: Flow<String> = store.data.map { prefs ->
+        prefs[KEY_RETHINK_WG_IDS] ?: ""
     }
 
     val themeMode: Flow<AppThemeMode> = store.data.map { prefs ->
@@ -225,6 +235,8 @@ class SettingsRepository(context: Context) {
             recentFolders = decodeRecent(prefs[KEY_RECENT_FOLDERS]),
             thumbnailLimitMb = prefs[KEY_THUMBNAIL_LIMIT_MB] ?: 0,
             folderViewPrefs = decodeFolderViews(prefs[KEY_FOLDER_VIEWS]),
+            rethinkEnabled = prefs[KEY_RETHINK_ENABLED] ?: false,
+            rethinkWgIds = prefs[KEY_RETHINK_WG_IDS] ?: "",
         )
     }
 
@@ -243,7 +255,17 @@ class SettingsRepository(context: Context) {
             data[KEY_RECENT_FOLDERS] = encodedRecent
             data[KEY_THUMBNAIL_LIMIT_MB] = prefs.thumbnailLimitMb
             data[KEY_FOLDER_VIEWS] = encodeFolderViews(prefs.folderViewPrefs)
+            data[KEY_RETHINK_ENABLED] = prefs.rethinkEnabled
+            data[KEY_RETHINK_WG_IDS] = prefs.rethinkWgIds
         }
+    }
+
+    suspend fun setRethinkEnabled(enabled: Boolean) {
+        store.edit { prefs -> prefs[KEY_RETHINK_ENABLED] = enabled }
+    }
+
+    suspend fun setRethinkWgIds(ids: String) {
+        store.edit { prefs -> prefs[KEY_RETHINK_WG_IDS] = ids.trim() }
     }
 
     suspend fun setFolderViewPrefs(shareId: String, folder: String, prefs: FolderViewPrefs) {
@@ -442,6 +464,8 @@ class SettingsRepository(context: Context) {
         val KEY_RECENT_FOLDERS = stringPreferencesKey("recentFolders")
         val KEY_THUMBNAIL_LIMIT_MB = intPreferencesKey("thumbnailLimitMb")
         val KEY_FOLDER_VIEWS = stringPreferencesKey("folderViewPrefs")
+        val KEY_RETHINK_ENABLED = booleanPreferencesKey("rethinkEnabled")
+        val KEY_RETHINK_WG_IDS = stringPreferencesKey("rethinkWgIds")
 
         val KEY_LEGACY_HOST = stringPreferencesKey("host")
         val KEY_LEGACY_SHARE = stringPreferencesKey("share")

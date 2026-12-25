@@ -43,6 +43,26 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { container.settings.setAccent(accent) }
     }
 
+    val rethinkEnabled: StateFlow<Boolean> = container.settings.rethinkEnabled.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = false,
+    )
+
+    val rethinkWgIds: StateFlow<String> = container.settings.rethinkWgIds.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000),
+        initialValue = "",
+    )
+
+    fun setRethinkEnabled(enabled: Boolean) {
+        viewModelScope.launch { container.settings.setRethinkEnabled(enabled) }
+    }
+
+    fun setRethinkWgIds(ids: String) {
+        viewModelScope.launch { container.settings.setRethinkWgIds(ids) }
+    }
+
     private val _backupMessage = MutableStateFlow<Int?>(null)
     val backupMessage: StateFlow<Int?> = _backupMessage.asStateFlow()
 
