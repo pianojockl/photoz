@@ -46,7 +46,7 @@ Sift is built around a thumbnail cache:
 - [x] Backup v2: checksum, restore preview, optional AES-GCM encrypted share passwords with passphrase
 - [x] Smart lists for keeper/reject counts per share on home
 - [x] Per-folder view memory (sort, grouping, columns, thumbnail shape) with global defaults
-- [x] Optional RethinkDNS WireGuard bridge: home toggle button plus start/stop/pause/resume tests in Settings; uses RethinkDNS auto
+- [x] Optional RethinkDNS WireGuard bridge: home toggle button plus start/stop/pause/resume tests in Settings; uses RethinkDNS automation intents
 
 ## Roadmap
 
